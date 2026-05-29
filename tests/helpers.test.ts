@@ -1,12 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  cleanupExpiredEntries,
   escapeHtml,
   expirationToISO,
   isExpired,
   parseDateFromUnknown,
   parseExpirationDays,
-} from "../src/index";
+} from "../src/utils";
+import { cleanupExpiredEntries } from "../src/db/entries";
 
 describe("parseExpirationDays", () => {
   it("returns null for empty or invalid input", () => {
@@ -57,11 +57,79 @@ describe("escapeHtml", () => {
   });
 });
 
+describe("verifyPassword", () => {
+  it("should verify legacy SHA-256 hashes and auto-upgrade to PBKDF2", async () => {
+    const { verifyPassword } = await import("../src/db/users");
+
+    // Create a mock legacy SHA-256 hash (hex-encoded)
+    const encoder = new TextEncoder();
+    const data = encoder.encode("correct-password");
+    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+    const legacyHash = Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+
+    let updatedHash: string | null = null;
+    const mockEnv = {
+      DB: {
+        prepare: (sql: string) => ({
+          bind: (...args: unknown[]) => ({
+            first: async () => {
+              if (sql.includes("SELECT password_hash")) {
+                return { password_hash: legacyHash };
+              }
+              return null;
+            },
+            run: async () => {
+              if (sql.includes("UPDATE users SET password_hash")) {
+                updatedHash = args[0] as string;
+              }
+              return {};
+            },
+          }),
+        }),
+      },
+    } as unknown as Parameters<typeof verifyPassword>[0];
+
+    // Should verify correct password
+    const result = await verifyPassword(mockEnv, "testuser", "correct-password");
+    expect(result).toBe(true);
+
+    // Should have auto-upgraded to PBKDF2 format
+    expect(updatedHash).toBeTruthy();
+    expect(updatedHash!.startsWith("pbkdf2:sha256:")).toBe(true);
+  });
+
+  it("should reject incorrect password for legacy hashes", async () => {
+    const { verifyPassword } = await import("../src/db/users");
+
+    const encoder = new TextEncoder();
+    const data = encoder.encode("correct-password");
+    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+    const legacyHash = Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+
+    const mockEnv = {
+      DB: {
+        prepare: () => ({
+          bind: () => ({
+            first: async () => ({ password_hash: legacyHash }),
+            run: async () => ({}),
+          }),
+        }),
+      },
+    } as unknown as Parameters<typeof verifyPassword>[0];
+
+    const result = await verifyPassword(mockEnv, "testuser", "wrong-password");
+    expect(result).toBe(false);
+  });
+});
+
 describe("cleanupExpiredEntries", () => {
-  it("deletes expired entries from bucket and db tables", async () => {
+  it("uses batch operations for cleanup", async () => {
+    const batchCalls: unknown[][] = [];
     const deletedFromBucket: string[] = [];
-    const deletedEvents: string[] = [];
-    const deletedEntries: string[] = [];
 
     const env = {
       BUCKET: {
@@ -74,49 +142,89 @@ describe("cleanupExpiredEntries", () => {
           bind: (...args: unknown[]) => ({
             all: async () => {
               if (sql.includes("SELECT id") && sql.includes("FROM entries")) {
-                expect(args[0]).toBe("2026-02-11T00:00:00.000Z");
-                return { results: [{ id: "exp-1" }, { id: "exp-2" }] };
+                return { results: [{ id: "a" }, { id: "b" }, { id: "c" }] };
               }
               return { results: [] };
             },
-            run: async () => {
-              if (sql.includes("DELETE FROM download_events")) {
-                deletedEvents.push(String(args[0]));
-              }
-              if (sql.includes("DELETE FROM entries")) {
-                deletedEntries.push(String(args[0]));
-              }
-              return {};
-            },
+            run: async () => ({}),
           }),
         }),
+        batch: async (stmts: unknown[]) => {
+          batchCalls.push(stmts);
+        },
       },
     } as unknown as Parameters<typeof cleanupExpiredEntries>[0];
 
     const count = await cleanupExpiredEntries(env, "2026-02-11T00:00:00.000Z", 100);
 
-    expect(count).toBe(2);
-    expect(deletedFromBucket).toEqual(["exp-1", "exp-2"]);
-    expect(deletedEvents).toEqual(["exp-1", "exp-2"]);
-    expect(deletedEntries).toEqual(["exp-1", "exp-2"]);
+    expect(count).toBe(3);
+    expect(deletedFromBucket).toEqual(["a", "b", "c"]);
+    expect(batchCalls.length).toBe(1);
+    expect(batchCalls[0].length).toBe(6);
   });
 
-  it("returns 0 when no expired entries exist", async () => {
+  it("skips batch when no expired entries", async () => {
+    const batchCalls: unknown[][] = [];
     const env = {
       BUCKET: {
         delete: async () => {},
       },
       DB: {
-        prepare: (_sql: string) => ({
+        prepare: () => ({
           bind: () => ({
             all: async () => ({ results: [] }),
             run: async () => ({}),
           }),
         }),
+        batch: async (stmts: unknown[]) => {
+          batchCalls.push(stmts);
+        },
       },
     } as unknown as Parameters<typeof cleanupExpiredEntries>[0];
 
     const count = await cleanupExpiredEntries(env, "2026-02-11T00:00:00.000Z", 10);
     expect(count).toBe(0);
+    expect(batchCalls.length).toBe(0);
+  });
+
+  it("continues with DB cleanup even if some R2 deletes fail", async () => {
+    const batchCalls: unknown[][] = [];
+    const deletedFromBucket: string[] = [];
+    const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const env = {
+      BUCKET: {
+        delete: async (id: string) => {
+          if (id === "b") throw new Error("R2 delete failed");
+          deletedFromBucket.push(id);
+        },
+      },
+      DB: {
+        prepare: (sql: string) => ({
+          bind: (...args: unknown[]) => ({
+            all: async () => {
+              if (sql.includes("SELECT id") && sql.includes("FROM entries")) {
+                return { results: [{ id: "a" }, { id: "b" }, { id: "c" }] };
+              }
+              return { results: [] };
+            },
+            run: async () => ({}),
+          }),
+        }),
+        batch: async (stmts: unknown[]) => {
+          batchCalls.push(stmts);
+        },
+      },
+    } as unknown as Parameters<typeof cleanupExpiredEntries>[0];
+
+    const count = await cleanupExpiredEntries(env, "2026-02-11T00:00:00.000Z", 100);
+
+    expect(count).toBe(3);
+    expect(deletedFromBucket).toEqual(["a", "c"]);
+    expect(batchCalls.length).toBe(1);
+    expect(batchCalls[0].length).toBe(6);
+    expect(consoleWarnSpy).toHaveBeenCalledWith("Failed to delete 1 R2 objects");
+
+    consoleWarnSpy.mockRestore();
   });
 });

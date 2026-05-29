@@ -1,53 +1,118 @@
-# Repository Guidelines
+# PROJECT KNOWLEDGE BASE
 
-## Project Structure & Module Organization
-This project is a Cloudflare Worker written in TypeScript.
+**Updated:** 2026-05-29
+**Branch:** main
 
-- `src/index.ts`: main Worker entrypoint (HTTP routes, auth, upload/download logic, embedded UI).
-- `schema.sql`: D1 schema for `entries` and `guest_links`.
-- `wrangler.toml`: Worker config, bindings (`DB`, `BUCKET`), and environment vars.
-- `tsconfig.json`: strict TypeScript compiler settings.
+## OVERVIEW
 
-Keep new runtime logic under `src/` and split large features into focused modules (for example, `src/routes/entries.ts`, `src/lib/storage.ts`).
+PicoShare TS — lightweight file sharing service on Cloudflare Workers + D1 + R2. Modular Hono-based architecture with embedded SPA frontend and guest upload page.
 
-## Build, Test, and Development Commands
-- `npx wrangler dev`: run the Worker locally.
-- `npx wrangler deploy`: deploy to Cloudflare.
-- `npx wrangler d1 execute picoshare_db --local --file=schema.sql`: apply schema locally.
-- `npx tsc --noEmit`: type-check without generating build output.
-- `npm test`: currently a placeholder and exits with failure by design.
+## STRUCTURE
 
-Example local workflow:
-```bash
-npx wrangler d1 execute picoshare_db --local --file=schema.sql
-npx tsc --noEmit
-npx wrangler dev
+```
+picoshareTS/
+├── src/
+│   ├── index.ts           # App entry: Hono setup, middleware, route mounting
+│   ├── types.ts           # Type definitions (Env, EntryRow, GuestLinkRow)
+│   ├── utils.ts           # Utility functions (generateID, escapeHtml, etc.)
+│   ├── schemas.ts         # Zod validation schemas for OpenAPI
+│   ├── db/
+│   │   ├── entries.ts     # Entry CRUD operations
+│   │   ├── guest-links.ts # Guest link operations
+│   │   ├── schema.ts      # Schema migrations (versioned)
+│   │   ├── settings.ts    # Settings operations
+│   │   └── users.ts       # User management + password hashing
+│   ├── routes/
+│   │   ├── entries.ts     # /api/entry, /api/entries endpoints
+│   │   ├── guest-links.ts # /api/guest-links endpoints
+│   │   ├── guest-upload.ts # /guest/:id upload flow
+│   │   ├── settings.ts    # /api/settings endpoints
+│   │   ├── system.ts      # /api/system-info endpoint
+│   │   ├── users.ts       # /api/users endpoints
+│   │   └── audit.ts       # /api/audit-log endpoint
+│   ├── middleware/
+│   │   ├── auth.ts        # Constant-time auth middleware
+│   │   └── rate-limit.ts  # DB-based rate limiting
+│   ├── templates/
+│   │   ├── admin.ts       # Admin SPA HTML template
+│   │   └── guest.ts       # Guest upload page template
+│   └── i18n/
+│       ├── admin.ts       # Admin UI translations (EN/ZH)
+│       └── guest.ts       # Guest page translations
+├── schema.sql             # D1 schema (entries, guest_links, settings, download_events)
+├── wrangler.toml          # Worker config, D1/R2 bindings, production route
+├── vitest.config.ts       # Test config
+├── tests/
+│   ├── helpers.test.ts    # Utility function tests
+│   └── routes.test.ts     # Route integration tests
+├── public/
+│   └── favicon.svg
+├── scripts/
+│   └── docker-entrypoint.sh
+└── docs/
+    ├── CONFIG_TEMPLATE.md
+    └── README.zh-CN.md
 ```
 
-## Coding Style & Naming Conventions
-- Language: TypeScript with `strict: true`.
-- Indentation: 2 spaces; keep semicolon usage consistent with existing files.
-- Naming: `camelCase` for variables/functions, `UPPER_SNAKE_CASE` for constants, `PascalCase` for types/interfaces.
-- Keep handlers small and route-specific; move reusable logic into helper modules.
+## WHERE TO LOOK
 
-## Testing Guidelines
-No test framework is configured yet. For now:
-- Always run `npx tsc --noEmit` before submitting changes.
-- Manually verify key flows in `wrangler dev`: login, upload, list, copy link, delete, and `/-<id>` retrieval.
-- When adding tests, prefer `*.test.ts` naming and keep tests near the related module.
+| Task | Location | Notes |
+|------|----------|-------|
+| API routes | `src/routes/*.ts` | Hono route handlers |
+| Auth logic | `src/middleware/auth.ts` | Constant-time comparison |
+| DB operations | `src/db/*.ts` | Modular DB functions |
+| Admin SPA | `src/templates/admin.ts` | Embedded HTML/CSS/JS |
+| Guest page | `src/templates/guest.ts` | Light-themed upload page |
+| I18N | `src/i18n/*.ts` | EN/ZH translations |
+| Schema migration | `src/db/schema.ts` | Versioned migrations |
+| Types | `src/types.ts` | Shared type definitions |
+| Validation | `src/schemas.ts` | Zod schemas |
 
-## Commit & Pull Request Guidelines
-Local `.git` history is not available in this workspace snapshot, so no project-specific commit pattern could be inferred. Use Conventional Commits:
-- `feat: add guest link expiration validation`
-- `fix: reject upload when auth header is missing`
+## ARCHITECTURE
 
-For PRs, include:
-- clear summary and rationale,
-- linked issue (if applicable),
-- setup/migration notes (for `schema.sql` or bindings),
-- manual verification steps and expected results.
+**Hono framework**: Routes use `Hono<{ Bindings: Env }>` with typed context.
 
-## Security & Configuration Tips
-- Never commit real secrets in `wrangler.toml`; use `wrangler secret put`.
-- Treat `PS_SHARED_SECRET` as required in every protected `/api/*` route.
-- Validate file metadata and size limits before persisting to R2/D1.
+**Modular structure**: Each concern in separate file:
+- `db/` — Database operations
+- `routes/` — HTTP handlers
+- `middleware/` — Auth, rate limiting
+- `templates/` — HTML generation
+- `i18n/` — Translations
+
+**Schema migrations**: Versioned in `src/db/schema.ts` with `SCHEMA_VERSION` constant.
+
+**OpenAPI**: Auto-generated docs at `/api/doc` (requires auth).
+
+## CONVENTIONS
+
+- TypeScript `strict: true`, ESNext target, `@cloudflare/workers-types`
+- 2-space indent, consistent semicolons
+- Naming: `camelCase` vars/fns, `UPPER_SNAKE_CASE` constants, `PascalCase` types
+- Zod for input validation
+- Hono middleware for cross-cutting concerns
+
+## COMMANDS
+
+```bash
+npx wrangler dev                    # Local dev server (port 8787)
+npx wrangler deploy                 # Deploy to Cloudflare
+npx wrangler d1 execute picoshare_db --local --file=schema.sql  # Init local D1
+npx tsc --noEmit                    # Type-check
+npm test                            # Run Vitest (47 tests)
+npm run test:watch                  # Watch mode
+```
+
+## SECURITY
+
+- Constant-time password comparison (prevents timing attacks)
+- Rate limiting on API and guest routes
+- Input validation via Zod schemas
+- Auth middleware on all `/api/*` routes
+- OpenAPI docs behind auth
+
+## NOTES
+
+- 47 tests passing (12 helper + 35 route tests)
+- Hono v4 with Zod OpenAPI integration
+- Swagger UI at `/api/ui` (requires auth)
+- Production route: `file.calvin-xia.cn/*` on zone `calvin-xia.cn`

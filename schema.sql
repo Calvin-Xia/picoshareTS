@@ -33,3 +33,10 @@ CREATE TABLE IF NOT EXISTS download_events (
   ip TEXT,
   user_agent TEXT
 );
+
+-- Performance indexes
+CREATE INDEX IF NOT EXISTS idx_entries_expiration ON entries(expiration_time);
+CREATE INDEX IF NOT EXISTS idx_entries_upload_time ON entries(upload_time);
+CREATE INDEX IF NOT EXISTS idx_download_events_entry_id ON download_events(entry_id);
+CREATE INDEX IF NOT EXISTS idx_download_events_downloaded_at ON download_events(downloaded_at);
+CREATE INDEX IF NOT EXISTS idx_guest_links_url_expires ON guest_links(url_expires);

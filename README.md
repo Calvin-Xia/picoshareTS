@@ -13,13 +13,33 @@ A lightweight file sharing service built on Cloudflare Workers + D1 + R2.
 - Download history tracking and view
 - CN/EN language switch
 - Expiration cleanup for expired files
+- OpenAPI documentation with Swagger UI
+- Rate limiting on API and guest routes
 
 ## Tech Stack
 
-- Cloudflare Workers (`src/index.ts`)
+- Cloudflare Workers + Hono v4
 - D1 (metadata + download events)
 - R2 (file object storage)
 - TypeScript + Vitest
+- Zod (input validation)
+
+## Architecture
+
+Modular Hono-based structure:
+
+```
+src/
+├── index.ts           # App entry, middleware, route mounting
+├── db/                # Database operations
+├── routes/            # HTTP handlers
+├── middleware/        # Auth, rate limiting
+├── templates/         # HTML generation
+├── i18n/              # Translations (EN/ZH)
+├── types.ts           # Type definitions
+├── utils.ts           # Utility functions
+└── schemas.ts         # Zod validation schemas
+```
 
 ## Quick Start
 
@@ -33,7 +53,7 @@ npm install
 
 ```bash
 cp .dev.vars.example .dev.vars
-cp wrangler.toml.example wrangler.toml
+# Edit .dev.vars with your secret
 ```
 
 3. Initialize local D1 schema:
@@ -63,23 +83,23 @@ docker run --rm -it \
 
 Then open `http://localhost:8787`.
 
-```bash
-
-
-```
-
 ## Scripts
 
 - `npm run typecheck`: TypeScript type check
 - `npm test`: Run unit tests once
 - `npm run test:watch`: Run tests in watch mode
 
+## API Documentation
+
+- OpenAPI docs: `/api/doc` (requires auth)
+- Swagger UI: `/api/ui` (requires auth)
+
 ## Configuration
 
 - See `docs/CONFIG_TEMPLATE.md` for local/production configuration and secret management.
 - Never commit real secrets in `.dev.vars`, `.env`, private keys, or cert files.
 
-
+## Screenshots
 
 ### Login
 
@@ -105,3 +125,4 @@ Then open `http://localhost:8787`.
 
 - Current project directory is a Worker app root; run commands in this folder.
 - Static assets are served from `public/` (see `wrangler.toml` `assets` setting).
+- Production route: `file.calvin-xia.cn/*` on zone `calvin-xia.cn`.

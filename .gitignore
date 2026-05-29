@@ -46,3 +46,15 @@ id_ed25519
 .DS_Store
 .idea/
 .vscode/
+.trae/
+
+# AI/Agent tools
+.playwright-mcp/
+.sisyphus/
+
+# Temporary files
+page-source.html
+ui-test.txt
+*.network-request
+*.network-response
+*.heapsnapshot
