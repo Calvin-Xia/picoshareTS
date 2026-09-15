@@ -1,118 +1,124 @@
 # PROJECT KNOWLEDGE BASE
 
-**Updated:** 2026-05-29
+**Updated:** 2026-09-15
 **Branch:** main
 
 ## OVERVIEW
 
-PicoShare TS — lightweight file sharing service on Cloudflare Workers + D1 + R2. Modular Hono-based architecture with embedded SPA frontend and guest upload page.
+PicoShare TS — lightweight file sharing service on Cloudflare Workers + D1 + R2. Modular Hono-based architecture with an embedded admin SPA, a guest upload page, and an hourly cron housekeeping pass.
 
 ## STRUCTURE
 
 ```
 picoshareTS/
 ├── src/
-│   ├── index.ts           # App entry: Hono setup, middleware, route mounting
-│   ├── types.ts           # Type definitions (Env, EntryRow, GuestLinkRow)
-│   ├── utils.ts           # Utility functions (generateID, escapeHtml, etc.)
-│   ├── schemas.ts         # Zod validation schemas for OpenAPI
+│   ├── index.ts           # App entry: middleware, mounting, file serving, scheduled()
+│   ├── config.ts          # Limits/defaults + env parsing (maxUploadBytes, allowedOrigins, ...)
+│   ├── types.ts           # Env, EntryRow, GuestLinkRow, UserRow, SessionRow, Principal
+│   ├── utils.ts           # IDs/tokens/hashing, content-type + filename safety, ranges
+│   ├── schemas.ts         # Zod schemas + zodErrorMessage()
 │   ├── db/
-│   │   ├── entries.ts     # Entry CRUD operations
-│   │   ├── guest-links.ts # Guest link operations
-│   │   ├── schema.ts      # Schema migrations (versioned)
-│   │   ├── settings.ts    # Settings operations
-│   │   └── users.ts       # User management + password hashing
+│   │   ├── schema.ts      # SCHEMA_TABLES/SCHEMA_MIGRATIONS, ensureSchemaOnce, SCHEMA_VERSION=7
+│   │   ├── entries.ts     # CRUD, listEntries, cleanup/purge, download events
+│   │   ├── guest-links.ts # CRUD + reserveUploadSlots/releaseUploadSlots
+│   │   ├── sessions.ts    # Bearer sessions (SHA-256 of token only)
+│   │   ├── users.ts       # Users, PBKDF2 hash/verify, authenticate()
+│   │   ├── audit.ts       # writeAudit, listAuditLogs, pruneAuditLogs
+│   │   └── settings.ts    # storeForever/defaultDays/retentionDays
 │   ├── routes/
-│   │   ├── entries.ts     # /api/entry, /api/entries endpoints
-│   │   ├── guest-links.ts # /api/guest-links endpoints
-│   │   ├── guest-upload.ts # /guest/:id upload flow
-│   │   ├── settings.ts    # /api/settings endpoints
-│   │   ├── system.ts      # /api/system-info endpoint
-│   │   ├── users.ts       # /api/users endpoints
-│   │   └── audit.ts       # /api/audit-log endpoint
+│   │   ├── auth.ts        # loginRoutes (POST /login) + sessionRoutes (/logout, /me)
+│   │   ├── entries.ts     # /api/entry(s) incl. batch delete
+│   │   ├── guest-links.ts # /api/guest-links
+│   │   ├── guest-upload.ts# /guest/:id page + upload
+│   │   ├── settings.ts    # /api/settings
+│   │   ├── system.ts      # /api/system-info
+│   │   ├── users.ts       # /api/users (admin only)
+│   │   └── audit.ts       # /api/audit-log
 │   ├── middleware/
-│   │   ├── auth.ts        # Constant-time auth middleware
-│   │   └── rate-limit.ts  # DB-based rate limiting
+│   │   ├── auth.ts        # authMiddleware(secret), requireAdmin(), getPrincipal()
+│   │   ├── rate-limit.ts  # rateLimit({windowMs, limit, scope})
+│   │   └── security-headers.ts # securityHeaders() -> nonce in c.get("cspNonce")
 │   ├── templates/
-│   │   ├── admin.ts       # Admin SPA HTML template
-│   │   └── guest.ts       # Guest upload page template
+│   │   ├── admin.ts       # htmlPage(nonce) — admin SPA
+│   │   └── guest.ts       # guestUploadPage(link, {lang, nonce, message, result})
 │   └── i18n/
-│       ├── admin.ts       # Admin UI translations (EN/ZH)
-│       └── guest.ts       # Guest page translations
-├── schema.sql             # D1 schema (entries, guest_links, settings, download_events)
-├── wrangler.toml          # Worker config, D1/R2 bindings, production route
-├── vitest.config.ts       # Test config
+│       ├── admin.ts       # ADMIN_I18N (single source of truth, serialised into the SPA)
+│       └── guest.ts       # GUEST_I18N + guestText()
+├── schema.sql             # Canonical D1 schema (kept in sync — see tests/schema.test.ts)
+├── wrangler.toml          # Worker config, D1/R2 bindings, routes, cron trigger
 ├── tests/
-│   ├── helpers.test.ts    # Utility function tests
-│   └── routes.test.ts     # Route integration tests
-├── public/
-│   └── favicon.svg
-├── scripts/
-│   └── docker-entrypoint.sh
-└── docs/
-    ├── CONFIG_TEMPLATE.md
-    └── README.zh-CN.md
+│   ├── routes.test.ts     # auth, CRUD, validation, rate limits, security headers
+│   ├── files.test.ts      # download/preview headers, ranges, expiration, guest uploads
+│   ├── maintenance.test.ts# cleanup, retention, runMaintenance
+│   ├── templates.test.ts  # escaping, nonce binding, i18n parity/coverage
+│   ├── schema.test.ts     # schema.sql <-> SCHEMA_TABLES/MIGRATIONS parity
+│   ├── helpers.test.ts    # util behaviour
+│   └── support/mock-env.ts# createMockEnv (SQL-aware D1) + createMockBucket (in-memory R2)
+├── public/favicon.svg
+├── scripts/docker-entrypoint.sh
+└── docs/{CONFIG_TEMPLATE.md,README.zh-CN.md}
 ```
 
 ## WHERE TO LOOK
 
 | Task | Location | Notes |
 |------|----------|-------|
-| API routes | `src/routes/*.ts` | Hono route handlers |
-| Auth logic | `src/middleware/auth.ts` | Constant-time comparison |
-| DB operations | `src/db/*.ts` | Modular DB functions |
-| Admin SPA | `src/templates/admin.ts` | Embedded HTML/CSS/JS |
-| Guest page | `src/templates/guest.ts` | Light-themed upload page |
-| I18N | `src/i18n/*.ts` | EN/ZH translations |
-| Schema migration | `src/db/schema.ts` | Versioned migrations |
-| Types | `src/types.ts` | Shared type definitions |
-| Validation | `src/schemas.ts` | Zod schemas |
+| API routes | `src/routes/*.ts` | `Hono<AppBindings>`; `AppBindings` adds `principal` + `cspNonce` variables |
+| Auth / roles | `src/middleware/auth.ts` | shared secret, `Bearer`/`X-API-Key`, session tokens, `requireAdmin()` |
+| File serving | `src/index.ts` → `serveFile()` | inline allowlist, nosniff, sandbox CSP, Range, 304, 410 |
+| Rate limiting | `src/middleware/rate-limit.ts` | one row per (scope, IP); window resets in place |
+| Schema/migrations | `src/db/schema.ts` + `schema.sql` | both must agree; parity test enforces it |
+| Cron housekeeping | `src/index.ts` → `runMaintenance()` | wired through `scheduled` on the default export |
+| Admin SPA | `src/templates/admin.ts` | view factory functions; dictionary injected from `src/i18n/admin.ts` |
+| Guest page | `src/templates/guest.ts` | escape everything; the script tag needs the nonce |
+| Limits/defaults | `src/config.ts` | DEFAULTS + LIMITS |
+| Test doubles | `tests/support/mock-env.ts` | assert on SQL via `env.statementsMatching()` |
 
 ## ARCHITECTURE
 
-**Hono framework**: Routes use `Hono<{ Bindings: Env }>` with typed context.
-
-**Modular structure**: Each concern in separate file:
-- `db/` — Database operations
-- `routes/` — HTTP handlers
-- `middleware/` — Auth, rate limiting
-- `templates/` — HTML generation
-- `i18n/` — Translations
-
-**Schema migrations**: Versioned in `src/db/schema.ts` with `SCHEMA_VERSION` constant.
-
-**OpenAPI**: Auto-generated docs at `/api/doc` (requires auth).
+- **Hono v4** with `OpenAPIHono<AppBindings>`; `app.doc()`/`swaggerUI()` serve docs behind auth.
+- **Middleware order matters**: `/api/login` is mounted *before* the auth middleware (it is the credential exchange); unknown `/api/*` paths answer JSON 404 instead of the SPA.
+- **Fallback routing**: a single `app.on(["GET","HEAD"], "*")` dispatches share links (`/-<id>`, `/-<id>/<filename>`) and otherwise renders the SPA. Do not add greedy `/:id` patterns — they shadow `/api/*` and `/guest/*`.
+- **Self-migrating schema**: `ensureSchemaOnce` runs `SCHEMA_TABLES` plus pending `SCHEMA_MIGRATIONS`; `ALTER TABLE` failures are tolerated only for duplicate columns.
+- **Auditing**: mutations call `writeAudit()`; audit failures are logged, never fatal.
+- **Retention**: `expiration_time` hides a file (410), `delete_after_expiration` purges it, `retentionDays` bounds everything else.
 
 ## CONVENTIONS
 
-- TypeScript `strict: true`, ESNext target, `@cloudflare/workers-types`
-- 2-space indent, consistent semicolons
-- Naming: `camelCase` vars/fns, `UPPER_SNAKE_CASE` constants, `PascalCase` types
-- Zod for input validation
-- Hono middleware for cross-cutting concerns
+- TypeScript `strict` + `noUnusedLocals`/`noUnusedParameters`; `tsconfig.json` includes `src` **and** `tests`.
+- 2-space indent, double quotes, semicolons. `camelCase` vars/fns, `UPPER_SNAKE_CASE` constants, `PascalCase` types.
+- Zod for all request bodies/params; return `zodErrorMessage(parsed.error)` on failure.
+- Every schema change needs a matching edit to **both** `src/db/schema.ts` (`SCHEMA_TABLES`/new migration, bump `SCHEMA_VERSION`) and `schema.sql`.
+- New UI strings go into `src/i18n/admin.ts` or `src/i18n/guest.ts` for **both** languages; the parity tests fail otherwise.
+- HTML must escape every user-derived value with `escapeHtml()`, and inline scripts must carry the request nonce.
+- Never serve a user upload `inline` unless `isSafeInlineType()` says so.
 
 ## COMMANDS
 
 ```bash
-npx wrangler dev                    # Local dev server (port 8787)
-npx wrangler deploy                 # Deploy to Cloudflare
-npx wrangler d1 execute picoshare_db --local --file=schema.sql  # Init local D1
-npx tsc --noEmit                    # Type-check
-npm test                            # Run Vitest (47 tests)
-npm run test:watch                  # Watch mode
+npm run dev         # wrangler dev (http://localhost:8787)
+npm run deploy      # wrangler deploy
+npm run typecheck   # tsc --noEmit (src + tests)
+npm test            # vitest run (166 tests)
+npm run check       # typecheck + tests
+npm run db:init     # apply schema.sql to local D1
+npx wrangler dev --test-scheduled   # exercise the cron handler locally
+BASE=http://127.0.0.1:8799 bash scripts/e2e-check.sh   # 101-assertion smoke test
 ```
 
 ## SECURITY
 
-- Constant-time password comparison (prevents timing attacks)
-- Rate limiting on API and guest routes
-- Input validation via Zod schemas
-- Auth middleware on all `/api/*` routes
-- OpenAPI docs behind auth
+- Constant-time comparison for the shared secret and password hashes (PBKDF2-SHA256, 100k iterations, auto-upgrades legacy SHA-256 hashes).
+- Session tokens are 32 random bytes; only their SHA-256 is stored; revoked on password reset/disable.
+- Uploads: size checked from `Content-Length` before parsing, then per-file/per-request limits enforced before storage; filenames stripped of paths/control characters; MIME types validated against a media-type grammar.
+- Active content (HTML/SVG/XML/JS) is always served as `attachment`, with `nosniff` and `default-src 'none'; sandbox` on every file response.
+- Generated pages: CSP with per-request nonce, `frame-ancestors 'none'`, no third-party assets. CORS is closed unless `CORS_ORIGINS` lists an origin.
+- Admin-only endpoints (`/api/users`, `/api/settings`) reject non-admin session tokens; the last active admin cannot be demoted, disabled, or deleted.
 
 ## NOTES
 
-- 47 tests passing (12 helper + 35 route tests)
-- Hono v4 with Zod OpenAPI integration
-- Swagger UI at `/api/ui` (requires auth)
-- Production route: `file.calvin-xia.cn/*` on zone `calvin-xia.cn`
+- 166 tests across 6 files (`npm test`); CI runs `npm run check` plus a `wrangler deploy --dry-run` bundle check.
+- Admin uploads are limited to 100 MiB by default (`MAX_UPLOAD_BYTES`); larger files would need presigned R2 uploads.
+- `GET /api/entries` returns `{items,total,limit,offset}` (not a bare array) and supports `search`/`status`.
+- The admin SPA stores the shared secret in `localStorage`; the CSP and inline-safety rules above exist to keep that secret from being exfiltratable via an uploaded file.
+- Local runtime state lives in `.wrangler/` and `.docker-data/` (both git-ignored).
