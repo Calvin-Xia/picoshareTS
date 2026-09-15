@@ -24,6 +24,12 @@ contains() { # name haystack needle (header dumps are lower-cased first)
     *) echo "  FAIL  $1 (missing '$3')"; FAIL=$((FAIL+1));;
   esac
 }
+missing() { # name haystack needle_that_must_not_appear
+  case "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" in
+    *"$(printf '%s' "$3" | tr 'A-Z' 'a-z')"*) echo "  FAIL  $1 (unexpected '$3')"; FAIL=$((FAIL+1));;
+    *) echo "  PASS  $1"; PASS=$((PASS+1));;
+  esac
+}
 # Whitespace-insensitive JSON extraction.
 jget() { python -c "import sys,json;print(json.load(sys.stdin)$1)" 2>/dev/null; }
 compact() { tr -d ' \n\r\t' <<< "$1"; }
@@ -53,7 +59,12 @@ contains "Referrer-Policy" "$HDR" "referrer-policy: no-referrer"
 contains "no cross-origin CORS by default" "$HDR" "content-type: text/html"
 NONCE="$(printf '%s' "$HDR" | grep -o "nonce-[A-Za-z0-9+/=]*" | head -1 | cut -d- -f2)"
 contains "script tag carries the nonce" "$(cat "$TMP/index.html")" "nonce=\"$NONCE\""
-contains "no third-party font import" "$(cat "$TMP/index.html")" "Avenir Next"
+# The pages must render with locally available fonts only. Asserting a specific family
+# name would just pin the current design, so check the system stack is declared and that
+# no remote font is referenced.
+contains "declares a system font stack" "$(cat "$TMP/index.html")" "ui-sans-serif, system-ui"
+missing "no remote font import" "$(cat "$TMP/index.html")" "fonts.googleapis.com"
+missing "no remote font stylesheet" "$(cat "$TMP/index.html")" "@import url(http"
 
 echo "== API auth =="
 check "no credential -> 401" 401 "$(status "$BASE/api/entries")"

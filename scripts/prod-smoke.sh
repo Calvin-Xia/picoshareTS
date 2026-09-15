@@ -11,6 +11,7 @@ ok()   { echo "  PASS  $1"; PASS=$((PASS+1)); }
 bad()  { echo "  FAIL  $1"; FAIL=$((FAIL+1)); }
 check(){ [ "$2" = "$3" ] && ok "$1 ($3)" || bad "$1 (expected $2, got $3)"; }
 has()  { case "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" in *"$(printf '%s' "$3" | tr 'A-Z' 'a-z')"*) ok "$1";; *) bad "$1 (missing $3)";; esac; }
+absent(){ case "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" in *"$(printf '%s' "$3" | tr 'A-Z' 'a-z')"*) bad "$1 (unexpected $3)";; *) ok "$1";; esac; }
 code() { curl -s --max-time 40 -o /dev/null -w '%{http_code}' "$@"; }
 
 echo "== 上传与下载 =="
@@ -48,7 +49,8 @@ GID="$(printf '%s' "$GL" | python -c "import sys,json;print(json.load(sys.stdin)
 [ -n "$GID" ] && ok "guest link created ($GID)" || bad "guest link failed: $GL"
 GP="$(curl -s --max-time 40 "$BASE/guest/$GID")"
 has "guest page has nonce script" "$GP" "<script nonce="
-has "guest page has no third-party font" "$GP" "Avenir Next"
+has "guest page declares a system font stack" "$GP" "ui-sans-serif, system-ui"
+absent "guest page has no third-party font" "$GP" "fonts.googleapis.com"
 printf 'guest payload' > "$TMP/g.txt"
 GR="$(curl -s --max-time 40 -X POST -F "files=@$TMP/g.txt;type=text/plain" "$BASE/guest/$GID")"
 has "guest upload accepted" "$GR" "Uploaded 1 file(s)"

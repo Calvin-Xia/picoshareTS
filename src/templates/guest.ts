@@ -1,6 +1,7 @@
 import type { GuestLinkRow } from "../types";
 import { escapeHtml } from "../utils";
 import { GUEST_I18N, guestText, type GuestLang } from "../i18n/guest";
+import { THEME_BOOTSTRAP_JS, baseCss } from "./theme";
 
 export type GuestUploadResult = {
   items: Array<{ filename: string; url: string }>;
@@ -10,12 +11,149 @@ export type GuestUploadResult = {
 
 export type GuestUploadPageOptions = {
   lang: GuestLang;
-  /** CSP nonce for the inline script tag. */
+  /** CSP nonce for the inline script tags. */
   nonce: string;
   message?: string | null;
   isError?: boolean;
   result?: GuestUploadResult;
 };
+
+/** Brand mark shared with the admin SPA: a stack of sheets, drawn from primitives. */
+const BRAND_MARK =
+  '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h5l2 2.5h6A1.5 1.5 0 0 1 20 10v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17z" />' +
+  '<path d="M9 13.5h6M12 11v5.5" />' +
+  "</svg>";
+
+/** Upload badge shown inside the drop zone. */
+const UPLOAD_GLYPH =
+  '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M12 16V4" /><path d="m7.5 8.5 4.5-4.5 4.5 4.5" /><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" />' +
+  "</svg>";
+
+const GUEST_CSS = `
+.guest-shell { max-width: 1080px; margin: 0 auto; padding: var(--space-6) var(--space-6) var(--space-12); }
+
+.guest-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+
+.guest-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  padding: var(--space-8);
+}
+
+.guest-title { font-size: clamp(24px, 3.4vw, 32px); }
+.guest-lede { margin-top: var(--space-3); max-width: 62ch; color: var(--text-2); }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.guest-flash { margin-top: var(--space-5); }
+
+.result-heading { margin: var(--space-6) 0 var(--space-3); }
+.result-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.result-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: 10px var(--space-3) 10px var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+.result-list li.more { justify-content: center; color: var(--text-3); font-weight: 600; }
+.result-link {
+  flex: 1 1 320px;
+  min-width: 0;
+  color: var(--accent);
+  font-weight: 600;
+  word-break: break-all;
+}
+.copy-btn {
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--duration-fast) var(--easing);
+}
+.copy-btn:hover { background: var(--accent-soft); }
+
+.guest-form { margin-top: var(--space-6); }
+.form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.form-col { display: grid; gap: var(--space-5); align-content: start; }
+.form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+.form-actions .field-hint { margin: 0; text-align: right; }
+
+.drop-zone { min-height: 224px; padding: var(--space-5); }
+
+@media (max-width: 900px) {
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .guest-shell { padding: var(--space-4) var(--space-3) var(--space-10); }
+  .guest-card { padding: var(--space-5); border-radius: var(--radius-control); }
+  .drop-zone { min-height: 172px; }
+  .form-actions { flex-direction: column; align-items: stretch; }
+  .form-actions .field-hint { text-align: center; }
+  .form-actions .btn { width: 100%; }
+}
+`;
 
 /**
  * Guest upload page.
@@ -28,7 +166,9 @@ export function guestUploadPage(link: GuestLinkRow, options: GuestUploadPageOpti
   const { lang, nonce, message, isError = false, result } = options;
   const tr = GUEST_I18N[lang];
   const title = link.label || `${tr.guest_link} ${link.id}`;
-  const infoParts = [
+  // Rendered as discrete chips rather than one dot-separated line: four limits in a
+  // single sentence is unreadable on a phone.
+  const limitChips = [
     link.max_file_bytes
       ? guestText(lang, "max_mb", { size: Math.round(link.max_file_bytes / (1024 * 1024)) })
       : tr.unlimited_size,
@@ -76,260 +216,57 @@ export function guestUploadPage(link: GuestLinkRow, options: GuestUploadPageOpti
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <title>${escapeHtml(tr.page_title)}</title>
-  <style>
-    :root {
-      --bg: #eef1f8;
-      --bg-2: #f7f9ff;
-      --text: #26354d;
-      --muted: #5c6a80;
-      --primary: #101b72;
-      --accent: #4ec7a7;
-      --danger: #eb4b70;
-      --blue: #328ecf;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Avenir Next", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-      color: var(--text);
-      background:
-        radial-gradient(circle at 18% 86%, rgba(68, 95, 255, 0.45), transparent 30%),
-        radial-gradient(circle at 80% 30%, rgba(243, 173, 233, 0.5), transparent 30%),
-        radial-gradient(circle at 55% 50%, rgba(255, 255, 255, 0.7), transparent 42%),
-        linear-gradient(145deg, var(--bg-2), var(--bg));
-      min-height: 100vh;
-      padding: 22px;
-    }
-    .wrap { max-width: 1140px; margin: 0 auto; padding: 16px 36px 28px; }
-    .top-nav {
-      margin: 0 0 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .back-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--primary);
-      text-decoration: none;
-      border: 1px solid rgba(16, 27, 114, 0.2);
-      border-radius: 999px;
-      padding: 8px 16px;
-      font-size: 14px;
-      font-weight: 600;
-      background: rgba(255, 255, 255, 0.45);
-      transition: transform 0.2s ease, background 0.2s ease;
-    }
-    .back-link:hover { transform: translateY(-1px); background: rgba(255, 255, 255, 0.7); }
-    h1 { margin: 0 0 8px; font-size: 46px; letter-spacing: 0.2px; }
-    h2.result-heading { font-size: 20px; margin: 18px 0 8px; }
-    .hint { color: var(--muted); margin: 0 0 18px; line-height: 1.5; max-width: 880px; }
-    .flash {
-      margin: 0 0 14px;
-      border: 1px solid;
-      border-radius: 12px;
-      padding: 10px 12px;
-      font-size: 15px;
-      background: #fff;
-    }
-    .ok { background: #e8f7f1; color: #1f6b53; border-color: #8dd8bf; }
-    .err { background: #fdeef2; color: #942946; border-color: #f3a9bc; }
-    .result-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .result-list li {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      background: rgba(255, 255, 255, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.75);
-      border-radius: 12px;
-      padding: 10px 12px;
-    }
-    .result-list li.more { justify-content: center; color: var(--muted); }
-    .result-link {
-      color: var(--primary);
-      font-weight: 600;
-      text-decoration: none;
-      word-break: break-all;
-      flex: 1 1 320px;
-    }
-    .result-link:hover { text-decoration: underline; }
-    .copy-btn {
-      border: 1px solid var(--blue);
-      color: var(--blue);
-      background: transparent;
-      border-radius: 999px;
-      padding: 6px 14px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .copy-btn:hover { background: rgba(50, 142, 207, 0.12); }
-    label { display: block; margin: 10px 0 6px; font-weight: 600; color: #4e5d77; }
-    input, textarea {
-      width: 100%;
-      border: 1px solid rgba(150, 165, 195, 0.5);
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 16px;
-      background: rgba(255, 255, 255, 0.6);
-      color: #40506a;
-      outline: none;
-    }
-    input:focus, textarea:focus {
-      border-color: rgba(16, 27, 114, 0.42);
-      box-shadow: 0 0 0 3px rgba(16, 27, 114, 0.12);
-    }
-    textarea { min-height: 150px; resize: vertical; }
-    .drop-zone {
-      margin-top: 6px;
-      min-height: 200px;
-      border: 2px dashed rgba(148, 166, 196, 0.6);
-      border-radius: 16px;
-      background: rgba(255, 255, 255, 0.4);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      text-align: center;
-      cursor: pointer;
-      transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
-      padding: 18px;
-      color: #4d6081;
-    }
-    .drop-zone:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-    .drop-zone.dragover {
-      border-color: rgba(34, 130, 255, 0.95);
-      background: rgba(207, 231, 255, 0.5);
-      box-shadow: inset 0 0 0 2px rgba(53, 143, 255, 0.15);
-    }
-    .dz-primary { font-size: 18px; font-weight: 700; }
-    .dz-secondary { font-size: 13px; color: var(--muted); }
-    .dz-list {
-      margin-top: 6px;
-      width: 100%;
-      max-width: 760px;
-      font-size: 13px;
-      color: #3f5a9b;
-      max-height: 96px;
-      overflow: auto;
-      text-align: left;
-      border: 1px solid rgba(150, 165, 195, 0.4);
-      border-radius: 10px;
-      padding: 8px 10px;
-      background: rgba(255, 255, 255, 0.55);
-      white-space: pre-line;
-    }
-    .actions { margin-top: 16px; display: flex; justify-content: flex-end; gap: 12px; align-items: center; }
-    .actions .hint { margin: 0; font-size: 13px; }
-    .busy-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(17, 24, 39, 0.42);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 95;
-    }
-    .busy-card {
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      background: rgba(255, 255, 255, 0.95);
-      border: 1px solid rgba(255, 255, 255, 0.8);
-      border-radius: 14px;
-      padding: 12px 18px;
-      color: #334766;
-      font-weight: 700;
-      box-shadow: 0 10px 34px rgba(28, 45, 78, 0.25);
-    }
-    .busy-spinner {
-      width: 20px;
-      height: 20px;
-      border-radius: 999px;
-      border: 3px solid rgba(50, 142, 207, 0.25);
-      border-top-color: #328ecf;
-      animation: busy-spin 0.85s linear infinite;
-    }
-    @keyframes busy-spin { to { transform: rotate(360deg); } }
-    button[type="submit"] {
-      background: transparent;
-      padding: 10px 22px;
-      font-size: 16px;
-      font-weight: 600;
-      cursor: pointer;
-      border: 1px solid var(--blue);
-      border-radius: 25px;
-      color: var(--blue);
-      transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
-      min-width: 140px;
-    }
-    button[type="submit"]:hover:not(:disabled) {
-      background: var(--blue);
-      color: #fff;
-      transform: translateY(-1px);
-    }
-    button[type="submit"]:disabled { opacity: 0.5; cursor: not-allowed; }
-    .hidden { display: none !important; }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-    }
-    @media (max-width: 980px) {
-      .wrap { padding: 8px 12px 24px; }
-      h1 { font-size: 34px; }
-      .drop-zone { min-height: 170px; }
-    }
-    @media (max-width: 640px) {
-      .wrap { padding: 6px 8px 18px; }
-      h1 { font-size: 28px; }
-      .hint { font-size: 14px; }
-      .back-link { font-size: 12px; padding: 6px 10px; }
-      .drop-zone { min-height: 140px; padding: 12px; }
-      .dz-primary { font-size: 16px; }
-      textarea { min-height: 100px; }
-      .actions { flex-direction: column; align-items: stretch; }
-      .actions button { width: 100%; }
-    }
-  </style>
+  <script nonce="${nonce}">${THEME_BOOTSTRAP_JS}</script>
+  <style>${baseCss()}${GUEST_CSS}</style>
 </head>
 <body>
-  <main class="wrap">
-    <div class="top-nav">
-      <a class="back-link" href="/">${escapeHtml(tr.back_home)}</a>
-      <a class="back-link" href="?lang=${nextLang}">${escapeHtml(tr.switch_lang)}</a>
-    </div>
-    <h1>${escapeHtml(title)}</h1>
-    <p class="hint">${escapeHtml(tr.hint_prefix)} ${escapeHtml(infoParts.join(" · "))}.</p>
-    ${flash}
-    ${resultBlock}
-    <form id="guest-form" method="post" enctype="multipart/form-data">
-      <input type="hidden" name="lang" value="${lang}" />
-      <label for="files">${escapeHtml(tr.files)}</label>
-      <input id="files" name="files" type="file" multiple class="hidden" />
-      <div id="drop-zone" class="drop-zone" role="button" tabindex="0" aria-label="${escapeHtml(tr.drop_choose)}">
-        <div class="dz-primary">${escapeHtml(tr.drop_choose)}</div>
-        <div class="dz-secondary">${escapeHtml(tr.drop_support)}</div>
-        <div id="file-list" class="dz-list">${escapeHtml(tr.no_files)}</div>
-      </div>
-      <label for="pastedText">${escapeHtml(tr.or_paste)}</label>
-      <textarea id="pastedText" name="pastedText" placeholder="${escapeHtml(tr.paste_placeholder)}"></textarea>
-      <label for="note">${escapeHtml(tr.note_optional)}</label>
-      <input id="note" name="note" type="text" maxlength="1000" />
-      <div class="actions">
-        <span id="submit-hint" class="hint">${escapeHtml(tr.choose_first)}</span>
-        <button type="submit" id="submit-btn" disabled>${escapeHtml(tr.upload)}</button>
-      </div>
-    </form>
+  <main class="guest-shell">
+    <header class="guest-header">
+      <a class="brand" href="/" title="${escapeHtml(tr.back_home)}">
+        <span class="brand-mark">${BRAND_MARK}</span>
+        <span>PicoShare</span>
+      </a>
+      <a class="btn ghost small" href="?lang=${nextLang}">${escapeHtml(tr.switch_lang)}</a>
+    </header>
+
+    <section class="guest-card">
+      <h1 class="guest-title">${escapeHtml(title)}</h1>
+      <p class="guest-lede">${escapeHtml(tr.hint_prefix)}</p>
+      <ul class="chips">${limitChips.map((chip) => `<li class="chip">${escapeHtml(chip)}</li>`).join("")}</ul>
+      ${flash ? `<div class="guest-flash">${flash}</div>` : ""}
+      ${resultBlock}
+      <form id="guest-form" class="guest-form" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="lang" value="${lang}" />
+        <div class="form-grid">
+          <div class="form-col">
+            <div>
+              <label for="files">${escapeHtml(tr.files)}</label>
+              <input id="files" name="files" type="file" multiple class="hidden" />
+            </div>
+            <div id="drop-zone" class="drop-zone" role="button" tabindex="0" aria-label="${escapeHtml(tr.drop_choose)}">
+              <span class="drop-badge">${UPLOAD_GLYPH}</span>
+              <span class="dz-primary">${escapeHtml(tr.drop_choose)}</span>
+              <span class="dz-secondary">${escapeHtml(tr.drop_support)}</span>
+              <span id="file-list" class="dz-list">${escapeHtml(tr.no_files)}</span>
+            </div>
+          </div>
+          <div class="form-col">
+            <div>
+              <label for="pastedText">${escapeHtml(tr.or_paste)}</label>
+              <textarea id="pastedText" name="pastedText" placeholder="${escapeHtml(tr.paste_placeholder)}"></textarea>
+            </div>
+            <div>
+              <label for="note">${escapeHtml(tr.note_optional)}</label>
+              <input id="note" name="note" type="text" maxlength="1000" />
+            </div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <span id="submit-hint" class="field-hint">${escapeHtml(tr.choose_first)}</span>
+          <button type="submit" id="submit-btn" disabled class="btn primary form-submit">${escapeHtml(tr.upload)}</button>
+        </div>
+      </form>
+    </section>
   </main>
   <div id="guest-busy" class="busy-backdrop hidden" aria-live="polite" aria-busy="true">
     <div class="busy-card">
