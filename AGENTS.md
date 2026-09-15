@@ -117,7 +117,8 @@ BASE=http://127.0.0.1:8799 bash scripts/e2e-check.sh   # 101-assertion smoke tes
 
 ## NOTES
 
-- 166 tests across 6 files (`npm test`); CI runs `npm run check` plus a `wrangler deploy --dry-run` bundle check.
+- 166 tests across 6 files (`npm test`); CI runs `npm run check` plus a `wrangler deploy --dry-run` bundle check (the job copies `wrangler.toml.example` to `wrangler.toml` first because the real file is git-ignored).
+- The toolchain needs Node >= 22 (`wrangler` 4.x refuses older runtimes); CI and the Docker base image are pinned to 22.
 - Admin uploads are limited to 100 MiB by default (`MAX_UPLOAD_BYTES`); larger files would need presigned R2 uploads.
 - `GET /api/entries` returns `{items,total,limit,offset}` (not a bare array) and supports `search`/`status`.
 - The admin SPA stores the shared secret in `localStorage`; the CSP and inline-safety rules above exist to keep that secret from being exfiltratable via an uploaded file.

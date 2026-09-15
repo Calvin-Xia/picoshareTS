@@ -99,6 +99,8 @@ tests/
 
 ## Quick Start
 
+Requires Node.js 22 or newer (the `wrangler` CLI refuses to run on older releases).
+
 ```bash
 npm install
 cp .dev.vars.example .dev.vars          # then edit PS_SHARED_SECRET
