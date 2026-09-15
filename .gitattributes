@@ -1,0 +1,21 @@
+# Line-ending policy.
+#
+# Text files are stored with LF in the repository and checked out with the platform
+# default, so a Windows working copy no longer produces whole-file diffs (see
+# src/templates/admin.ts, whose committed blob was CRLF and made every edit look like a
+# full rewrite).
+* text=auto
+
+# Shell scripts are executed inside Linux containers (Dockerfile copies the working
+# tree), where a CRLF script fails with "\r: not found". Keep them LF everywhere.
+*.sh text eol=lf
+
+# Binary assets: never touch them.
+*.png  -text
+*.jpg  -text
+*.jpeg -text
+*.gif  -text
+*.webp -text
+*.ico  -text
+*.woff -text
+*.woff2 -text

@@ -4,7 +4,7 @@ set -eu
 PERSIST_DIR="${PERSIST_DIR:-/data}"
 PORT="${PORT:-8787}"
 HOST="${HOST:-0.0.0.0}"
-DB_NAME="${DB_NAME:-picoshare_db}"
+DB_NAME="${DB_NAME:-picoshare-db}"
 
 mkdir -p "${PERSIST_DIR}"
 

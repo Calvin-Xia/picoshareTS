@@ -58,3 +58,8 @@ ui-test.txt
 *.network-request
 *.network-response
 *.heapsnapshot
+# Local docker runtime data (D1/R2 state)
+.docker-data/
+
+# End-to-end check scratch directory
+.e2e-tmp/
