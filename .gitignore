@@ -61,5 +61,6 @@ ui-test.txt
 # Local docker runtime data (D1/R2 state)
 .docker-data/
 
-# End-to-end check scratch directory
+# End-to-end / production check scratch directories
 .e2e-tmp/
+.e2e-prod-tmp/
