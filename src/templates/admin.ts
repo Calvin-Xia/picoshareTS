@@ -1,4 +1,11 @@
-export function htmlPage(): string {
+import { ADMIN_I18N } from "../i18n/admin";
+
+/**
+ * Admin SPA shell. `nonce` is the per-request CSP nonce created by the security
+ * headers middleware; the inline bootstrap script carries it so `script-src` stays
+ * restricted to this page's own code.
+ */
+export function htmlPage(nonce: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -775,6 +782,97 @@ export function htmlPage(): string {
         display: none;
       }
     }
+
+    /* Toolbars, badges, pagination and the users/audit views */
+    .view-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-4);
+      flex-wrap: wrap;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      flex-wrap: wrap;
+      margin-bottom: var(--space-2);
+    }
+    .toolbar .grow { flex: 1 1 260px; min-width: 200px; }
+    .toolbar input[type="search"],
+    .toolbar select {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(16, 27, 114, 0.18);
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--text);
+      font-size: 15px;
+    }
+    .bulk-bar {
+      display: flex;
+      align-items: center;
+      gap: var(--space-3);
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(50, 142, 207, 0.12);
+      border: 1px solid rgba(50, 142, 207, 0.35);
+      font-weight: 600;
+    }
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: var(--space-3);
+      margin-top: var(--space-4);
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge-active { background: #e8f7f1; color: #1f6b53; border-color: #8dd8bf; }
+    .badge-expired { background: #fdeef2; color: #942946; border-color: #f3a9bc; }
+    .badge-admin { background: #eef1fb; color: #2a3a8f; border-color: #b9c3ee; }
+    .badge-user { background: #f2f4f8; color: #4a5e78; border-color: #cfd8e5; }
+    .badge-disabled { background: #f4f4f5; color: #6b7280; border-color: #d4d4d8; }
+    .empty-state {
+      padding: var(--space-8);
+      text-align: center;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .select-cell { width: 40px; text-align: center; }
+    .select-cell input { width: 18px; height: 18px; }
+    .file-link {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+      border-bottom: 1px solid rgba(16, 27, 114, 0.25);
+    }
+    .file-link:hover { border-bottom-color: var(--primary); }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace; font-size: 13px; }
+    .inline-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .inline-actions .btn { padding: 6px 10px; }
+    .field-hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .modal input[type="password"],
+    .modal input[type="text"] { width: 100%; }
+    .stack.tight { gap: var(--space-2); }
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: var(--space-4);
+    }
+    @media (max-width: 700px) {
+      .select-cell { display: none; }
+      .toolbar .grow { flex: 1 1 100%; }
+    }
   </style>
 </head>
 <body>
@@ -783,14 +881,14 @@ export function htmlPage(): string {
   <section id="login" aria-labelledby="login-title">
     <h1 id="login-title">Welcome Back</h1>
     <p id="login-subtitle" class="auth-sub">Sign in to your account to continue</p>
-    <div class="stack">
+    <form id="login-form" class="stack">
       <div>
         <label id="pw-label" for="pw">Passphrase</label>
-        <input id="pw" type="password" autocomplete="current-password" placeholder="Enter your passphrase" />
+        <input id="pw" type="password" autocomplete="current-password" placeholder="Enter your passphrase" autofocus />
       </div>
-      <button class="btn form-submit" id="login-btn" type="button">Sign In</button>
-      <p id="login-help" class="small">Authentication uses the shared secret configured on the worker.</p>
-    </div>
+      <button class="btn form-submit" id="login-btn" type="submit">Sign In</button>
+    </form>
+    <p id="login-help" class="small">Authentication uses the shared secret configured on the worker.</p>
   </section>
 
   <div id="app" class="shell hidden">
@@ -828,6 +926,8 @@ export function htmlPage(): string {
         <div id="system-menu" class="system-menu" role="menu" aria-label="System pages">
           <button id="menu-system-info" type="button" data-view="systemInfo" role="menuitem">System Information</button>
           <button id="menu-settings" type="button" data-view="settings" role="menuitem">Settings</button>
+          <button id="menu-users" type="button" data-view="users" role="menuitem">Users</button>
+          <button id="menu-audit" type="button" data-view="audit" role="menuitem">Audit Log</button>
           <button type="button" id="logout-btn" role="menuitem">Logout</button>
         </div>
       </div>
@@ -844,6 +944,18 @@ export function htmlPage(): string {
         </div>
       </section>
     </div>
+    <div id="pw-backdrop" class="modal-backdrop hidden" role="presentation">
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="pw-modal-title">
+        <h2 id="pw-modal-title">Set new password</h2>
+        <p id="pw-modal-target" class="small"></p>
+        <label for="pw-modal-input" id="pw-modal-label">New password</label>
+        <input id="pw-modal-input" type="password" autocomplete="new-password" minlength="8" />
+        <div class="row">
+          <button id="pw-modal-cancel" type="button" class="btn secondary">Cancel</button>
+          <button id="pw-modal-save" type="button" class="btn">Save</button>
+        </div>
+      </section>
+    </div>
     <div id="file-preview" class="file-preview hidden" aria-hidden="true">
       <div id="file-preview-title" class="file-preview-title"></div>
       <img id="file-preview-image" alt="Image preview" />
@@ -857,257 +969,29 @@ export function htmlPage(): string {
     <main id="main" tabindex="-1"></main>
   </div>
 
-  <script>
+  <script nonce="${nonce}">
     (function() {
       var state = {
         pw: localStorage.getItem('ps_pw') || '',
         view: 'upload',
         selectedId: null,
         files: [],
+        filesTotal: 0,
+        filesLimit: 100,
+        filesOffset: 0,
+        filesSearch: '',
+        filesStatus: 'all',
+        selectedIds: [],
         guestLinks: [],
-        settings: { storeForever: true, defaultDays: 30 },
+        users: [],
+        audit: { items: [], total: 0, limit: 100, offset: 0, action: '', actions: [] },
+        settings: { storeForever: true, defaultDays: 30, retentionDays: 30 },
+        systemInfo: null,
         downloadsUniqueOnly: false,
         lang: localStorage.getItem('ps_lang') === 'zh' ? 'zh' : 'en',
       };
 
-      var I18N = {
-        en: {
-          login_title: 'Welcome Back',
-          login_subtitle: 'Sign in to your account to continue',
-          passphrase: 'Passphrase',
-          passphrase_placeholder: 'Enter your passphrase',
-          sign_in: 'Sign In',
-          login_help: 'Authentication uses the shared secret configured on the worker.',
-          nav_upload: 'Upload',
-          nav_files: 'Files',
-          nav_guest_links: 'Guest Links',
-          system: 'System',
-          system_info: 'System Information',
-          settings: 'Settings',
-          logout: 'Logout',
-          lang_switch: '中文',
-          confirm_action: 'Confirm action',
-          are_you_sure: 'Are you sure?',
-          cancel: 'Cancel',
-          delete: 'Delete',
-          please_enter_passphrase: 'Please enter the passphrase.',
-          auth_failed: 'Authentication failed. Check shared secret.',
-          logged_out: 'Logged out.',
-          upload: 'Upload',
-          drop_choose: 'Drop files here or click to choose',
-          supports_drag: 'Supports drag and drop upload',
-          no_file_selected: 'No file selected',
-          or_paste_here: 'Or paste something here',
-          paste_placeholder: 'Paste text content to upload as .txt',
-          expiration: 'Expiration',
-          day_1: '1 day',
-          day_7: '7 days',
-          day_30: '30 days',
-          day_90: '90 days',
-          never: 'Never',
-          note_optional: 'Note (optional)',
-          note_placeholder: 'For Joe at ExampleCo',
-          note_only_you: 'Note is only visible to you',
-          upload_success: 'Upload succeeded.',
-          select_or_paste_first: 'Select a file or paste text first.',
-          files: 'Files',
-          filename: 'Filename',
-          note: 'Note',
-          size: 'Size',
-          uploaded: 'Uploaded',
-          expires: 'Expires',
-          downloads: 'Downloads',
-          actions: 'Actions',
-          view_file_info: 'View file information',
-          edit_file: 'Edit file',
-          copy_short_link: 'Copy short link',
-          delete_file: 'Delete file',
-          delete_file_confirm: 'Delete this file?',
-          file_deleted: 'File deleted.',
-          link_copied: 'Link copied.',
-          clipboard_denied: 'Clipboard permission denied.',
-          file_information: 'File Information',
-          links: 'Links',
-          full_link: 'Full Link',
-          short_link: 'Shortlink',
-          copy: 'Copy',
-          back_to_files: 'Back to files',
-          full_link_copied: 'Full link copied.',
-          short_link_copied: 'Short link copied.',
-          edit_file_title: 'Edit File',
-          delete_after_expiration: 'Delete after expiration',
-          save: 'Save',
-          file_updated: 'File updated.',
-          guest_links: 'Guest Links',
-          guest_desc_1: 'Guest links allow other users to upload files to this PicoShare server without signing in.',
-          guest_desc_2: 'Share a guest link if you want an easy way for someone to share a file with you.',
-          create_new_guest_link: 'Create new guest link',
-          label: 'Label',
-          url_expiration: 'URL expiration',
-          file_exp_days: 'File expiration (days)',
-          max_upload_size_mb: 'Max upload size (MB)',
-          max_uploads: 'Max uploads',
-          create_new: 'Create new',
-          created: 'Created',
-          max_upload_size: 'Max Upload Size',
-          copy_guest_link: 'Copy guest link',
-          delete_guest_link: 'Delete guest link',
-          guest_link_created: 'Guest link created.',
-          guest_link_deleted: 'Guest link deleted.',
-          guest_link_copied: 'Guest link copied.',
-          delete_guest_confirm: 'Delete this guest link?',
-          default_value: 'Default',
-          unlimited: 'Unlimited',
-          days_unit: 'days',
-          system_information: 'System Information',
-          picoshare_usage: 'PicoShare Usage',
-          upload_data: 'Upload data',
-          guest_links_count: 'Guest links',
-          total_downloads: 'Total downloads',
-          version: 'Version',
-          built_at: 'Built at',
-          default_file_expiration: 'Default File Expiration',
-          store_files_forever: 'Store files forever',
-          days: 'Days',
-          settings_saved: 'Settings saved.',
-          downloads_title: 'Downloads',
-          unique_ips_only: 'Unique IPs only',
-          download: 'Download',
-          time: 'Time',
-          downloader_ip: 'Downloader IP',
-          browser: 'Browser',
-          platform: 'Platform',
-          close: 'Close',
-          no_downloads_yet: 'No downloads yet',
-          history: 'History',
-          session_expired: 'Session expired. Please sign in again.',
-          uploading_wait: 'Uploading, please wait...',
-          selected_prefix: 'Selected',
-          none: 'None',
-          uploaded_by: 'Uploaded by',
-          you: 'You',
-          unknown_file: 'Unknown file',
-          not_available: 'N/A',
-        },
-        zh: {
-          login_title: '欢迎回来',
-          login_subtitle: '登录您的账户以继续',
-          passphrase: '密码',
-          passphrase_placeholder: '请输入密码',
-          sign_in: '登录',
-          login_help: '认证使用 Worker 上配置的共享密钥。',
-          nav_upload: '上传',
-          nav_files: '文件',
-          nav_guest_links: '访客链接',
-          system: '系统',
-          system_info: '系统信息',
-          settings: '设置',
-          logout: '退出登录',
-          lang_switch: 'English',
-          confirm_action: '确认操作',
-          are_you_sure: '确定吗？',
-          cancel: '取消',
-          delete: '删除',
-          please_enter_passphrase: '请输入密码。',
-          auth_failed: '认证失败。请检查共享密钥。',
-          logged_out: '已退出登录。',
-          upload: '上传',
-          drop_choose: '拖放文件到此处或点击选择',
-          supports_drag: '支持拖放上传',
-          no_file_selected: '未选择文件',
-          or_paste_here: '或在此处粘贴内容',
-          paste_placeholder: '粘贴文本内容以上传为 .txt',
-          expiration: '过期时间',
-          day_1: '1 天',
-          day_7: '7 天',
-          day_30: '30 天',
-          day_90: '90 天',
-          never: '永不过期',
-          note_optional: '备注（可选）',
-          note_placeholder: '给 ExampleCo 的 Joe',
-          note_only_you: '备注仅对您可见',
-          upload_success: '上传成功。',
-          select_or_paste_first: '请先选择文件或粘贴内容。',
-          files: '文件',
-          filename: '文件名',
-          note: '备注',
-          size: '大小',
-          uploaded: '上传时间',
-          expires: '过期时间',
-          downloads: '下载次数',
-          actions: '操作',
-          view_file_info: '查看文件信息',
-          edit_file: '编辑文件',
-          copy_short_link: '复制短链接',
-          delete_file: '删除文件',
-          delete_file_confirm: '删除此文件？',
-          file_deleted: '文件已删除。',
-          link_copied: '链接已复制。',
-          clipboard_denied: '剪贴板权限被拒绝。',
-          file_information: '文件信息',
-          links: '链接',
-          full_link: '完整链接',
-          short_link: '短链接',
-          copy: '复制',
-          back_to_files: '返回文件列表',
-          full_link_copied: '完整链接已复制。',
-          short_link_copied: '短链接已复制。',
-          edit_file_title: '编辑文件',
-          delete_after_expiration: '过期后删除',
-          save: '保存',
-          file_updated: '文件已更新。',
-          guest_links: '访客链接',
-          guest_desc_1: '访客链接允许其他用户无需登录即可向此 PicoShare 服务器上传文件。',
-          guest_desc_2: '如果您希望有人轻松与您分享文件，请分享访客链接。',
-          create_new_guest_link: '创建新访客链接',
-          label: '标签',
-          url_expiration: '链接过期时间',
-          file_exp_days: '文件过期时间（天）',
-          max_upload_size_mb: '最大上传大小（MB）',
-          max_uploads: '最大上传次数',
-          create_new: '创建',
-          created: '创建时间',
-          max_upload_size: '最大上传大小',
-          copy_guest_link: '复制访客链接',
-          delete_guest_link: '删除访客链接',
-          guest_link_created: '访客链接已创建。',
-          guest_link_deleted: '访客链接已删除。',
-          guest_link_copied: '访客链接已复制。',
-          delete_guest_confirm: '删除此访客链接？',
-          default_value: '默认',
-          unlimited: '无限制',
-          days_unit: '天',
-          system_information: '系统信息',
-          picoshare_usage: 'PicoShare 使用情况',
-          upload_data: '上传数据',
-          guest_links_count: '访客链接',
-          total_downloads: '总下载次数',
-          version: '版本',
-          built_at: '构建时间',
-          default_file_expiration: '默认文件过期时间',
-          store_files_forever: '永久存储文件',
-          days: '天',
-          settings_saved: '设置已保存。',
-          downloads_title: '下载记录',
-          unique_ips_only: '仅唯一 IP',
-          download: '下载',
-          time: '时间',
-          downloader_ip: '下载者 IP',
-          browser: '浏览器',
-          platform: '平台',
-          close: '关闭',
-          no_downloads_yet: '暂无下载记录',
-          history: '历史记录',
-          session_expired: '会话已过期。请重新登录。',
-          uploading_wait: '上传中，请稍候...',
-          selected_prefix: '已选择',
-          none: '无',
-          uploaded_by: '上传者',
-          you: '您',
-          unknown_file: '未知文件',
-          not_available: '不可用',
-        }
-      };
+      var I18N = ${JSON.stringify(ADMIN_I18N)};
 
       var pwEl = document.getElementById('pw');
       var loginBtn = document.getElementById('login-btn');
@@ -1133,8 +1017,19 @@ export function htmlPage(): string {
         return n < 10 ? '0' + n : String(n);
       }
 
-      function t(key) {
-        return (I18N[state.lang] && I18N[state.lang][key]) || (I18N.en && I18N.en[key]) || key;
+      function t(key, vars) {
+        var template = (I18N[state.lang] && I18N[state.lang][key]) || (I18N.en && I18N.en[key]) || key;
+        if (!vars) return template;
+        // Backslashes are doubled: this code lives inside a template literal, where an
+        // unrecognised escape such as \w would silently collapse to 'w'.
+        return template.replace(/\\{(\\w+)\\}/g, function(match, name) {
+          var value = vars[name];
+          return value === undefined || value === null ? match : String(value);
+        });
+      }
+
+      function showError(err) {
+        setFlash(String((err && err.message) || err), true);
       }
 
       function setFlash(msg, isError) {
@@ -1393,18 +1288,35 @@ export function htmlPage(): string {
         setFlash(t('logged_out'), false);
       }
 
+      function entriesQuery() {
+        var params = '?limit=' + state.filesLimit + '&offset=' + state.filesOffset + '&status=' + state.filesStatus;
+        if (state.filesSearch) params += '&search=' + encodeURIComponent(state.filesSearch);
+        return '/api/entries' + params;
+      }
+
       async function loadInitialData() {
-        var loaded = await Promise.all([api('/api/entries'), api('/api/guest-links'), api('/api/settings')]);
-        state.files = loaded[0];
-        state.guestLinks = loaded[1];
+        var loaded = await Promise.all([
+          api(entriesQuery()),
+          api('/api/guest-links'),
+          api('/api/settings'),
+        ]);
+        state.files = loaded[0].items || [];
+        state.filesTotal = Number(loaded[0].total || 0);
+        state.guestLinks = loaded[1] || [];
         state.settings = {
           storeForever: !!loaded[2].storeForever,
           defaultDays: Number(loaded[2].defaultDays || 30),
+          retentionDays: Number(loaded[2].retentionDays || 30),
         };
       }
 
       async function refreshFiles() {
-        state.files = await api('/api/entries');
+        var res = await api(entriesQuery());
+        state.files = res.items || [];
+        state.filesTotal = Number(res.total || 0);
+        var visible = {};
+        state.files.forEach(function(file) { visible[file.id] = true; });
+        state.selectedIds = state.selectedIds.filter(function(id) { return visible[id]; });
       }
 
       async function refreshGuestLinks() {
@@ -1414,22 +1326,30 @@ export function htmlPage(): string {
       function createUploadView() {
         var form = el('form', { class: 'upload-grid' });
 
-        var fileInput = el('input', { type: 'file', id: 'upload-file', 'aria-label': 'Choose file', class: 'hidden' });
+        var fileInput = el('input', {
+          type: 'file',
+          id: 'upload-file',
+          multiple: 'multiple',
+          'aria-label': t('drop_choose'),
+          class: 'hidden',
+        });
         var dropFileName = el('div', { class: 'drop-file', text: t('no_file_selected') });
         var drop = el('button', { type: 'button', class: 'drop', onclick: function() { fileInput.click(); } }, [
           el('div', { class: 'drop-primary', text: t('drop_choose') }),
           el('div', { class: 'drop-secondary', text: t('supports_drag') }),
           dropFileName,
         ]);
-        var selectedFile = null;
+        var selectedFiles = [];
 
-        function setSelectedFile(file) {
-          selectedFile = file || null;
-          dropFileName.textContent = selectedFile ? (t('selected_prefix') + ': ' + selectedFile.name) : t('no_file_selected');
+        function setSelectedFiles(files) {
+          selectedFiles = Array.prototype.slice.call(files || []);
+          dropFileName.textContent = selectedFiles.length
+            ? t('files_selected', { count: selectedFiles.length })
+            : t('no_file_selected');
         }
 
         fileInput.addEventListener('change', function() {
-          setSelectedFile(fileInput.files && fileInput.files[0] ? fileInput.files[0] : null);
+          setSelectedFiles(fileInput.files);
         });
 
         ['dragenter', 'dragover'].forEach(function(type) {
@@ -1448,9 +1368,7 @@ export function htmlPage(): string {
           evt.preventDefault();
           drop.classList.remove('dragover');
           var files = evt.dataTransfer && evt.dataTransfer.files;
-          if (files && files.length > 0) {
-            setSelectedFile(files[0]);
-          }
+          if (files && files.length > 0) setSelectedFiles(files);
         });
 
         var pasteLabel = el('label', { for: 'paste', text: t('or_paste_here') });
@@ -1469,7 +1387,7 @@ export function htmlPage(): string {
         }
 
         var noteLabel = el('label', { for: 'note', text: t('note_optional') });
-        var note = el('input', { id: 'note', type: 'text', placeholder: t('note_placeholder') });
+        var note = el('input', { id: 'note', type: 'text', placeholder: t('note_placeholder'), maxlength: '1000' });
         var hint = el('div', { class: 'small', text: t('note_only_you') });
 
         form.appendChild(el('h1', { text: t('upload') }));
@@ -1488,33 +1406,47 @@ export function htmlPage(): string {
         form.addEventListener('submit', async function(evt) {
           evt.preventDefault();
           if (isUploading) return;
-          var hasFile = selectedFile || (fileInput.files && fileInput.files[0]);
+          var files = selectedFiles.length
+            ? selectedFiles
+            : (fileInput.files ? Array.prototype.slice.call(fileInput.files) : []);
           var pastedText = paste.value.trim();
-          if (!hasFile && !pastedText) {
+          if (files.length === 0 && !pastedText) {
             setFlash(t('select_or_paste_first'), true);
             return;
           }
 
           isUploading = true;
-          setBusy(true, t('uploading_wait'));
-          var fd = new FormData();
-          if (hasFile) fd.append('file', hasFile);
-          if (pastedText) fd.append('pastedText', pastedText);
-          fd.append('note', note.value.trim());
-          fd.append('expirationDays', expSelect.value);
+          setBusy(true, files.length > 1 ? t('uploading_count', { count: files.length }) : t('uploading_wait'));
 
           try {
-            await api('/api/entry', { method: 'POST', body: fd });
-            setFlash(t('upload_success'), false);
-            setSelectedFile(null);
+            var uploaded = 0;
+            for (var i = 0; i < files.length; i += 1) {
+              var fd = new FormData();
+              fd.append('file', files[i]);
+              fd.append('note', note.value.trim());
+              fd.append('expirationDays', expSelect.value);
+              await api('/api/entry', { method: 'POST', body: fd });
+              uploaded += 1;
+            }
+            if (pastedText) {
+              var pasteFd = new FormData();
+              pasteFd.append('pastedText', pastedText);
+              pasteFd.append('note', note.value.trim());
+              pasteFd.append('expirationDays', expSelect.value);
+              await api('/api/entry', { method: 'POST', body: pasteFd });
+              uploaded += 1;
+            }
+            setFlash(t('upload_success') + ' (' + uploaded + ')', false);
+            setSelectedFiles([]);
             fileInput.value = '';
             paste.value = '';
             note.value = '';
+            state.filesOffset = 0;
             await refreshFiles();
             state.view = 'files';
             await render();
           } catch (err) {
-            setFlash(String(err.message || err), true);
+            showError(err);
           } finally {
             isUploading = false;
             setBusy(false);
@@ -1526,12 +1458,110 @@ export function htmlPage(): string {
 
       function createFilesView() {
         var root = el('section', { class: 'stack stack-wide' });
-        root.appendChild(el('h1', { text: t('files') }));
+        root.appendChild(
+          el('div', { class: 'view-head' }, [
+            el('h1', { text: t('files') }),
+            el('span', {
+              class: 'small',
+              text: t('showing_count', {
+                shown: state.files.length,
+                total: state.filesTotal,
+              }),
+            }),
+          ]),
+        );
+
+        var toolbar = el('div', { class: 'toolbar' });
+        var searchInput = el('input', {
+          id: 'files-search',
+          type: 'search',
+          class: 'grow',
+          placeholder: t('search_placeholder'),
+          'aria-label': t('search_placeholder'),
+          value: state.filesSearch,
+        });
+        var searchTimer = null;
+        searchInput.addEventListener('input', function() {
+          if (searchTimer) clearTimeout(searchTimer);
+          searchTimer = setTimeout(function() {
+            state.filesSearch = searchInput.value.trim();
+            state.filesOffset = 0;
+            refreshFiles().then(render).catch(showError);
+          }, 250);
+        });
+        toolbar.appendChild(searchInput);
+
+        var statusSelect = el('select', { id: 'files-status', 'aria-label': t('status') }, [
+          el('option', { value: 'all', text: t('filter_all') }),
+          el('option', { value: 'active', text: t('filter_active') }),
+          el('option', { value: 'expired', text: t('filter_expired') }),
+        ]);
+        statusSelect.value = state.filesStatus;
+        statusSelect.addEventListener('change', function() {
+          state.filesStatus = statusSelect.value;
+          state.filesOffset = 0;
+          refreshFiles().then(render).catch(showError);
+        });
+        toolbar.appendChild(statusSelect);
+
+        if (state.selectedIds.length > 0) {
+          toolbar.appendChild(
+            el('div', { class: 'bulk-bar' }, [
+              el('span', { text: t('selected_count', { count: state.selectedIds.length }) }),
+              el('button', {
+                type: 'button',
+                class: 'btn danger small',
+                text: t('delete_selected'),
+                onclick: async function() {
+                  var count = state.selectedIds.length;
+                  if (!(await confirmAction(t('delete_selected_confirm', { count: count }), t('delete')))) return;
+                  try {
+                    await api('/api/entries', {
+                      method: 'DELETE',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ ids: state.selectedIds.slice() }),
+                    });
+                    state.selectedIds = [];
+                    await refreshFiles();
+                    setFlash(t('files_deleted', { count: count }), false);
+                    render();
+                  } catch (err) {
+                    showError(err);
+                  }
+                },
+              }),
+              el('button', {
+                type: 'button',
+                class: 'btn secondary small',
+                text: t('cancel'),
+                onclick: function() {
+                  state.selectedIds = [];
+                  render();
+                },
+              }),
+            ]),
+          );
+        }
+        root.appendChild(toolbar);
 
         var tableWrap = el('div', { class: 'table-wrap' });
         var table = el('table', { class: 'files-table' });
         var thead = el('thead');
         var headRow = el('tr');
+
+        var selectAll = el('input', {
+          type: 'checkbox',
+          id: 'files-select-all',
+          'aria-label': t('select_all'),
+        });
+        selectAll.checked = state.files.length > 0 && state.selectedIds.length === state.files.length;
+        selectAll.addEventListener('change', function() {
+          state.selectedIds = selectAll.checked
+            ? state.files.map(function(file) { return file.id; })
+            : [];
+          render();
+        });
+        headRow.appendChild(el('th', { scope: 'col', class: 'select-cell' }, [selectAll]));
         [t('filename'), t('note'), t('size'), t('uploaded'), t('expires'), t('downloads'), t('actions')].forEach(function(title) {
           headRow.appendChild(el('th', { scope: 'col', text: title }));
         });
@@ -1545,6 +1575,23 @@ export function htmlPage(): string {
           tr.addEventListener('mousemove', function(evt) { if (!filePreview.classList.contains('hidden')) movePreview(evt); });
           tr.addEventListener('mouseleave', hidePreview);
 
+          var selectCell = el('td', { class: 'select-cell' });
+          var checkbox = el('input', {
+            type: 'checkbox',
+            'aria-label': t('filename') + ': ' + file.filename,
+          });
+          checkbox.checked = state.selectedIds.indexOf(file.id) >= 0;
+          checkbox.addEventListener('change', function() {
+            if (checkbox.checked) {
+              if (state.selectedIds.indexOf(file.id) < 0) state.selectedIds.push(file.id);
+            } else {
+              state.selectedIds = state.selectedIds.filter(function(id) { return id !== file.id; });
+            }
+            render();
+          });
+          selectCell.appendChild(checkbox);
+          tr.appendChild(selectCell);
+
           var typeInfo = fileTypeInfo(file);
           var filenameCell = el('td');
           filenameCell.appendChild(
@@ -1555,11 +1602,21 @@ export function htmlPage(): string {
                 title: typeInfo.label,
                 'aria-label': typeInfo.label + ' file',
               }),
-              el('span', { class: 'file-name', text: file.filename }),
+              el('a', {
+                class: 'file-name file-link',
+                href: '/-' + file.id + '/' + encodeURIComponent(file.filename),
+                target: '_blank',
+                rel: 'noreferrer',
+                text: file.filename,
+                title: t('open_file'),
+              }),
             ]),
           );
-
+          if (isExpiredIso(file.expiration_time)) {
+            filenameCell.appendChild(el('span', { class: 'badge badge-expired', text: t('badge_expired') }));
+          }
           tr.appendChild(filenameCell);
+
           tr.appendChild(el('td', { text: file.note || '', 'data-label': t('note') }));
           tr.appendChild(el('td', { text: formatSize(file.size), 'data-label': t('size') }));
           tr.appendChild(el('td', { text: formatDate(file.upload_time), 'data-label': t('uploaded') }));
@@ -1582,31 +1639,32 @@ export function htmlPage(): string {
           );
 
           var actions = el('td', { class: 'actions' });
-          actions.appendChild(el('button', {
-            type: 'button', class: 'btn blue small', text: 'i', 'aria-label': t('view_file_info'), onclick: function() {
+          var actionRow = el('div', { class: 'inline-actions' });
+          actionRow.appendChild(el('button', {
+            type: 'button', class: 'btn blue small', text: t('view_info'), 'aria-label': t('view_file_info'), onclick: function() {
               state.selectedId = file.id;
               state.view = 'fileInfo';
               render();
             }
           }));
-          actions.appendChild(el('button', {
-            type: 'button', class: 'btn secondary small', text: 'Edit', 'aria-label': t('edit_file'), onclick: function() {
+          actionRow.appendChild(el('button', {
+            type: 'button', class: 'btn secondary small', text: t('edit'), 'aria-label': t('edit_file'), onclick: function() {
               state.selectedId = file.id;
               state.view = 'fileEdit';
               render();
             }
           }));
-          actions.appendChild(el('button', {
-            type: 'button', class: 'btn blue small', text: 'Copy', 'aria-label': t('copy_short_link'), onclick: async function() {
+          actionRow.appendChild(el('button', {
+            type: 'button', class: 'btn blue small', text: t('copy'), 'aria-label': t('copy_short_link'), onclick: async function() {
               try {
                 await navigator.clipboard.writeText(location.origin + '/-' + file.id);
                 setFlash(t('link_copied'), false);
-              } catch {
+              } catch (err) {
                 setFlash(t('clipboard_denied'), true);
               }
             }
           }));
-          actions.appendChild(el('button', {
+          actionRow.appendChild(el('button', {
             type: 'button', class: 'btn danger small', text: t('delete'), 'aria-label': t('delete_file'), onclick: async function() {
               if (!(await confirmAction(t('delete_file_confirm'), t('delete')))) return;
               try {
@@ -1615,17 +1673,60 @@ export function htmlPage(): string {
                 setFlash(t('file_deleted'), false);
                 render();
               } catch (err) {
-                setFlash(String(err.message || err), true);
+                showError(err);
               }
             }
           }));
+          actions.appendChild(actionRow);
           tr.appendChild(actions);
           tbody.appendChild(tr);
         });
 
+        if (state.files.length === 0) {
+          var empty = el('tr');
+          var cell = el('td', {
+            colspan: '8',
+            class: 'empty-state',
+            text: state.filesSearch || state.filesStatus !== 'all' ? t('no_files_match') : t('no_files_yet'),
+          });
+          empty.appendChild(cell);
+          tbody.appendChild(empty);
+        }
+
         table.appendChild(tbody);
         tableWrap.appendChild(table);
         root.appendChild(tableWrap);
+
+        var pageStart = state.filesTotal === 0 ? 0 : state.filesOffset + 1;
+        var pageEnd = state.filesOffset + state.files.length;
+        var prev = el('button', {
+          type: 'button',
+          class: 'btn secondary small',
+          text: t('page_prev'),
+          disabled: state.filesOffset <= 0 ? 'disabled' : undefined,
+          onclick: function() {
+            state.filesOffset = Math.max(0, state.filesOffset - state.filesLimit);
+            refreshFiles().then(render).catch(showError);
+          },
+        });
+        var next = el('button', {
+          type: 'button',
+          class: 'btn secondary small',
+          text: t('page_next'),
+          disabled: pageEnd >= state.filesTotal ? 'disabled' : undefined,
+          onclick: function() {
+            state.filesOffset = state.filesOffset + state.filesLimit;
+            refreshFiles().then(render).catch(showError);
+          },
+        });
+        root.appendChild(
+          el('div', { class: 'pagination' }, [
+            el('span', { class: 'small', text: pageStart + '–' + pageEnd + ' / ' + state.filesTotal }),
+            prev,
+            next,
+          ]),
+        );
+
         return root;
       }
 
@@ -1973,8 +2074,9 @@ export function htmlPage(): string {
 
         root.appendChild(el('h2', { text: 'PicoShare ' + t('version') }));
         var vList = el('ul', { style: 'font-size: 30px; line-height: 1.7;' });
-        vList.appendChild(liStrong(t('version'), '1.0.0-ts'));
-        vList.appendChild(liStrong(t('built_at'), t('not_available')));
+        vList.appendChild(liStrong(t('version'), String(info.version || t('not_available'))));
+        vList.appendChild(liStrong(t('schema_version'), String(info.schema_version || t('not_available'))));
+        vList.appendChild(liStrong(t('max_upload_size'), formatSize(info.max_upload_bytes || 0)));
         root.appendChild(vList);
 
         return root;
@@ -1991,6 +2093,14 @@ export function htmlPage(): string {
         if (state.settings.storeForever) storeForever.checked = true;
         var days = el('input', { id: 'set-days', type: 'number', min: '1', value: String(state.settings.defaultDays || 30) });
 
+        var retention = el('input', {
+          id: 'set-retention',
+          type: 'number',
+          min: '1',
+          max: '3650',
+          value: String(state.settings.retentionDays || 30),
+        });
+
         var toggleRow = el('div', { class: 'toggle-row' }, [
           storeForever,
           el('label', { for: 'set-store-forever', text: t('store_files_forever') }),
@@ -1999,6 +2109,11 @@ export function htmlPage(): string {
           days,
           el('span', { text: t('days') }),
         ]);
+        var retentionRow = el('div', { class: 'days-row' }, [
+          retention,
+          el('span', { text: t('days') }),
+        ]);
+        var retentionHelp = el('div', { class: 'field-hint', text: t('retention_hint') });
 
         function syncDaysState() {
           days.disabled = storeForever.checked;
@@ -2011,6 +2126,9 @@ export function htmlPage(): string {
 
         form.appendChild(toggleRow);
         form.appendChild(daysRow);
+        form.appendChild(el('h3', { text: t('expired_retention') }));
+        form.appendChild(retentionRow);
+        form.appendChild(retentionHelp);
 
         form.appendChild(
           el('div', { class: 'submit-row' }, [
@@ -2026,13 +2144,348 @@ export function htmlPage(): string {
             body: JSON.stringify({
               storeForever: storeForever.checked,
               defaultDays: Number(days.value || 30),
+              retentionDays: Number(retention.value || 30),
             }),
           });
-          state.settings = { storeForever: storeForever.checked, defaultDays: Number(days.value || 30) };
+          state.settings = {
+            storeForever: storeForever.checked,
+            defaultDays: Number(days.value || 30),
+            retentionDays: Number(retention.value || 30),
+          };
           setFlash(t('settings_saved'), false);
         });
 
         root.appendChild(form);
+        return root;
+      }
+
+      function isExpiredIso(iso) {
+        if (!iso) return false;
+        var when = new Date(iso);
+        if (isNaN(when.getTime())) return false;
+        return when.getTime() <= Date.now();
+      }
+
+      function formField(labelText, control, hintText, labelFor) {
+        var wrap = el('div');
+        wrap.appendChild(el('label', { for: labelFor || control.getAttribute('id') || undefined, text: labelText }));
+        wrap.appendChild(control);
+        if (hintText) wrap.appendChild(el('div', { class: 'field-hint', text: hintText }));
+        return wrap;
+      }
+
+      function promptPassword(title, subtitle) {
+        return new Promise(function(resolve) {
+          var backdrop = document.getElementById('pw-backdrop');
+          var titleEl = document.getElementById('pw-modal-title');
+          var targetEl = document.getElementById('pw-modal-target');
+          var labelEl = document.getElementById('pw-modal-label');
+          var input = document.getElementById('pw-modal-input');
+          var cancel = document.getElementById('pw-modal-cancel');
+          var save = document.getElementById('pw-modal-save');
+
+          titleEl.textContent = title || t('reset_password');
+          targetEl.textContent = subtitle || '';
+          labelEl.textContent = t('new_password');
+          cancel.textContent = t('cancel');
+          save.textContent = t('save');
+          input.value = '';
+          backdrop.classList.remove('hidden');
+          input.focus();
+
+          function cleanup() {
+            backdrop.classList.add('hidden');
+            save.removeEventListener('click', onSave);
+            cancel.removeEventListener('click', onCancel);
+            backdrop.removeEventListener('click', onBackdrop);
+            input.removeEventListener('keydown', onKey);
+          }
+          function onSave() {
+            var value = input.value;
+            if (value.length < 8) {
+              input.setAttribute('aria-invalid', 'true');
+              setFlash(t('password_too_short'), true);
+              return;
+            }
+            cleanup();
+            resolve(value);
+          }
+          function onCancel() { cleanup(); resolve(null); }
+          function onBackdrop(evt) { if (evt.target === backdrop) onCancel(); }
+          function onKey(evt) { if (evt.key === 'Enter') onSave(); }
+          save.addEventListener('click', onSave);
+          cancel.addEventListener('click', onCancel);
+          backdrop.addEventListener('click', onBackdrop);
+          input.addEventListener('keydown', onKey);
+        });
+      }
+
+      async function createUsersView() {
+        state.users = await api('/api/users');
+        var root = el('section', { class: 'stack stack-wide' });
+        root.appendChild(el('h1', { text: t('users') }));
+        root.appendChild(
+          el('div', { class: 'note-box' }, [t('users_desc_1'), el('br'), el('br'), t('users_desc_2')]),
+        );
+
+        var form = el('form', { class: 'panel stack' });
+        form.appendChild(el('h3', { text: t('add_user') }));
+        var username = el('input', { id: 'user-name', type: 'text', autocomplete: 'off', minlength: '3', maxlength: '64', required: 'required' });
+        var password = el('input', { id: 'user-pass', type: 'password', autocomplete: 'new-password', minlength: '8', required: 'required' });
+        var role = el('select', { id: 'user-role' }, [
+          el('option', { value: 'user', text: t('role_user') }),
+          el('option', { value: 'admin', text: t('role_admin') }),
+        ]);
+
+        form.appendChild(formField(t('username'), username, null, 'user-name'));
+        form.appendChild(formField(t('password'), password, t('password_hint'), 'user-pass'));
+        form.appendChild(formField(t('role'), role, null, 'user-role'));
+        form.appendChild(
+          el('div', { class: 'submit-row' }, [
+            el('button', { type: 'submit', class: 'btn form-submit', text: t('add_user') }),
+          ]),
+        );
+
+        form.addEventListener('submit', async function(evt) {
+          evt.preventDefault();
+          clearAllFieldErrors();
+          var name = username.value.trim();
+          if (name.length < 3) {
+            showFieldError('user-name', t('username_too_short'));
+            return;
+          }
+          if (password.value.length < 8) {
+            showFieldError('user-pass', t('password_too_short'));
+            return;
+          }
+          try {
+            await api('/api/users', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: name, password: password.value, role: role.value }),
+            });
+            setFlash(t('user_created'), false);
+            username.value = '';
+            password.value = '';
+            state.users = await api('/api/users');
+            render();
+          } catch (err) {
+            showError(err);
+          }
+        });
+        root.appendChild(form);
+
+        var tableWrap = el('div', { class: 'table-wrap' });
+        var table = el('table', { class: 'files-table' });
+        var thead = el('thead');
+        var hr = el('tr');
+        [t('username'), t('role'), t('status'), t('created_at'), t('last_login'), t('actions')].forEach(function(h) {
+          hr.appendChild(el('th', { scope: 'col', text: h }));
+        });
+        thead.appendChild(hr);
+        table.appendChild(thead);
+
+        var tbody = el('tbody');
+        state.users.forEach(function(user) {
+          var tr = el('tr');
+          tr.appendChild(el('td', { text: user.username, 'data-label': t('username') }));
+          tr.appendChild(
+            el('td', { 'data-label': t('role') }, [
+              el('span', {
+                class: 'badge ' + (user.role === 'admin' ? 'badge-admin' : 'badge-user'),
+                text: user.role === 'admin' ? t('role_admin') : t('role_user'),
+              }),
+            ]),
+          );
+          tr.appendChild(
+            el('td', { 'data-label': t('status') }, [
+              el('span', {
+                class: 'badge ' + (user.disabled ? 'badge-disabled' : 'badge-active'),
+                text: user.disabled ? t('status_disabled') : t('status_enabled'),
+              }),
+            ]),
+          );
+          tr.appendChild(el('td', { text: formatDate(user.created_at), 'data-label': t('created_at') }));
+          tr.appendChild(el('td', { text: user.last_login ? formatDate(user.last_login) : t('never_logged_in'), 'data-label': t('last_login') }));
+
+          var actions = el('td', { class: 'actions' });
+          var row = el('div', { class: 'inline-actions' });
+          row.appendChild(el('button', {
+            type: 'button',
+            class: 'btn secondary small',
+            text: user.disabled ? t('enable') : t('disable'),
+            onclick: async function() {
+              try {
+                await api('/api/users/' + encodeURIComponent(user.id), {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ disabled: !user.disabled }),
+                });
+                state.users = await api('/api/users');
+                setFlash(t('user_updated'), false);
+                render();
+              } catch (err) {
+                showError(err);
+              }
+            },
+          }));
+          row.appendChild(el('button', {
+            type: 'button',
+            class: 'btn blue small',
+            text: t('reset_password'),
+            onclick: async function() {
+              var next = await promptPassword(t('reset_password'), user.username);
+              if (!next) return;
+              try {
+                await api('/api/users/' + encodeURIComponent(user.id), {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ password: next }),
+                });
+                setFlash(t('user_updated'), false);
+              } catch (err) {
+                showError(err);
+              }
+            },
+          }));
+          row.appendChild(el('button', {
+            type: 'button',
+            class: 'btn danger small',
+            text: t('delete'),
+            onclick: async function() {
+              if (!(await confirmAction(t('delete_user_confirm', { name: user.username }), t('delete')))) return;
+              try {
+                await api('/api/users/' + encodeURIComponent(user.id), { method: 'DELETE' });
+                state.users = await api('/api/users');
+                setFlash(t('user_deleted'), false);
+                render();
+              } catch (err) {
+                showError(err);
+              }
+            },
+          }));
+          actions.appendChild(row);
+          tr.appendChild(actions);
+          tbody.appendChild(tr);
+        });
+
+        if (state.users.length === 0) {
+          var emptyRow = el('tr');
+          emptyRow.appendChild(el('td', { colspan: '6', class: 'empty-state', text: t('no_users_yet') }));
+          tbody.appendChild(emptyRow);
+        }
+
+        table.appendChild(tbody);
+        tableWrap.appendChild(table);
+        root.appendChild(tableWrap);
+        return root;
+      }
+
+      async function createAuditView() {
+        var params = '?limit=' + state.audit.limit + '&offset=' + state.audit.offset;
+        if (state.audit.action) params += '&action=' + encodeURIComponent(state.audit.action);
+        var res = await api('/api/audit-log' + params);
+        state.audit.items = res.items || [];
+        state.audit.total = Number(res.total || 0);
+
+        if (!state.audit.actions.length) {
+          try {
+            state.audit.actions = await api('/api/audit-log/actions');
+          } catch (err) {
+            state.audit.actions = [];
+          }
+        }
+
+        var root = el('section', { class: 'stack stack-wide' });
+        root.appendChild(
+          el('div', { class: 'view-head' }, [
+            el('h1', { text: t('audit_log') }),
+            el('span', { class: 'small', text: t('showing_count', { shown: state.audit.items.length, total: state.audit.total }) }),
+          ]),
+        );
+        root.appendChild(el('div', { class: 'note-box', text: t('audit_desc') }));
+
+        var toolbar = el('div', { class: 'toolbar' });
+        var actionSelect = el('select', { id: 'audit-action', 'aria-label': t('action') }, [
+          el('option', { value: '', text: t('all_actions') }),
+        ]);
+        state.audit.actions.forEach(function(entry) {
+          actionSelect.appendChild(el('option', {
+            value: entry.action,
+            text: entry.action + ' (' + entry.count + ')',
+          }));
+        });
+        actionSelect.value = state.audit.action;
+        actionSelect.addEventListener('change', function() {
+          state.audit.action = actionSelect.value;
+          state.audit.offset = 0;
+          render();
+        });
+        toolbar.appendChild(actionSelect);
+        root.appendChild(toolbar);
+
+        var tableWrap = el('div', { class: 'table-wrap' });
+        var table = el('table', { class: 'files-table' });
+        var thead = el('thead');
+        var hr = el('tr');
+        [t('time'), t('action'), t('resource'), t('details'), t('ip_address')].forEach(function(h) {
+          hr.appendChild(el('th', { scope: 'col', text: h }));
+        });
+        thead.appendChild(hr);
+        table.appendChild(thead);
+
+        var tbody = el('tbody');
+        state.audit.items.forEach(function(entry) {
+          var tr = el('tr');
+          tr.appendChild(el('td', { text: formatDateTime(entry.created_at), 'data-label': t('time') }));
+          tr.appendChild(el('td', {}, [el('span', { class: 'badge badge-user mono', text: entry.action })]));
+          tr.appendChild(el('td', {
+            class: 'mono',
+            text: entry.resource_type ? entry.resource_type + (entry.resource_id ? ':' + entry.resource_id : '') : '-',
+            'data-label': t('resource'),
+          }));
+          tr.appendChild(el('td', { text: entry.details || '', 'data-label': t('details') }));
+          tr.appendChild(el('td', { class: 'mono', text: entry.ip || '-', 'data-label': t('ip_address') }));
+          tbody.appendChild(tr);
+        });
+
+        if (state.audit.items.length === 0) {
+          var emptyRow = el('tr');
+          emptyRow.appendChild(el('td', { colspan: '5', class: 'empty-state', text: t('audit_empty') }));
+          tbody.appendChild(emptyRow);
+        }
+
+        table.appendChild(tbody);
+        tableWrap.appendChild(table);
+        root.appendChild(tableWrap);
+
+        var pageEnd = state.audit.offset + state.audit.items.length;
+        root.appendChild(
+          el('div', { class: 'pagination' }, [
+            el('span', { class: 'small', text: (state.audit.total === 0 ? 0 : state.audit.offset + 1) + '–' + pageEnd + ' / ' + state.audit.total }),
+            el('button', {
+              type: 'button',
+              class: 'btn secondary small',
+              text: t('page_prev'),
+              disabled: state.audit.offset <= 0 ? 'disabled' : undefined,
+              onclick: function() {
+                state.audit.offset = Math.max(0, state.audit.offset - state.audit.limit);
+                render();
+              },
+            }),
+            el('button', {
+              type: 'button',
+              class: 'btn secondary small',
+              text: t('page_next'),
+              disabled: pageEnd >= state.audit.total ? 'disabled' : undefined,
+              onclick: function() {
+                state.audit.offset += state.audit.limit;
+                render();
+              },
+            }),
+          ]),
+        );
+
         return root;
       }
 
@@ -2050,6 +2503,8 @@ export function htmlPage(): string {
           else if (state.view === 'guestLinks') view = createGuestLinksView();
           else if (state.view === 'systemInfo') view = await createSystemInfoView();
           else if (state.view === 'settings') view = createSettingsView();
+          else if (state.view === 'users') view = await createUsersView();
+          else if (state.view === 'audit') view = await createAuditView();
           else if (state.view === 'fileInfo') view = await createFileInfoView();
           else if (state.view === 'downloads') view = await createDownloadsView();
           else if (state.view === 'fileEdit') view = await createFileEditView();
@@ -2060,7 +2515,7 @@ export function htmlPage(): string {
           }
           mainEl.focus();
         } catch (err) {
-          setFlash(String(err.message || err), true);
+          showError(err);
         }
       }
 
@@ -2072,37 +2527,50 @@ export function htmlPage(): string {
       }
 
       function applyStaticTranslations() {
-        var loginTitle = document.getElementById('login-title');
-        var loginSubtitle = document.getElementById('login-subtitle');
-        var pwLabel = document.getElementById('pw-label');
-        var pwEl = document.getElementById('pw');
-        var loginBtn = document.getElementById('login-btn');
-        var loginHelp = document.getElementById('login-help');
-        var langToggle = document.getElementById('lang-toggle');
+        document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
 
-        if (loginTitle) loginTitle.textContent = t('login_title');
-        if (loginSubtitle) loginSubtitle.textContent = t('login_subtitle');
-        if (pwLabel) pwLabel.textContent = t('passphrase');
-        if (pwEl) pwEl.placeholder = t('passphrase_placeholder');
-        if (loginBtn) loginBtn.textContent = t('sign_in');
-        if (loginHelp) loginHelp.textContent = t('login_help');
-        if (langToggle) langToggle.textContent = t('lang_switch');
+        var byId = function(id) { return document.getElementById(id); };
+        var setText = function(id, value) {
+          var node = byId(id);
+          if (node) node.textContent = value;
+        };
 
-        var navUpload = document.getElementById('nav-upload-text');
-        var navFiles = document.getElementById('nav-files-btn');
-        var navGuest = document.getElementById('nav-guest-btn');
-        if (navUpload) navUpload.textContent = t('nav_upload');
-        if (navFiles) navFiles.textContent = t('nav_files');
-        if (navGuest) navGuest.textContent = t('nav_guest_links');
+        setText('login-title', t('login_title'));
+        setText('login-subtitle', t('login_subtitle'));
+        setText('pw-label', t('passphrase'));
+        setText('login-btn', t('sign_in'));
+        setText('login-help', t('login_help'));
+        setText('lang-toggle', t('lang_switch'));
+        setText('nav-upload-text', t('nav_upload'));
+        setText('nav-files-btn', t('nav_files'));
+        setText('nav-guest-btn', t('nav_guest_links'));
+        setText('menu-system-info', t('system_info'));
+        setText('menu-settings', t('settings'));
+        setText('menu-users', t('users'));
+        setText('menu-audit', t('audit_log'));
+        setText('logout-btn', t('logout'));
+        setText('busy-text', t('uploading_wait'));
+        setText('file-preview-title', '');
 
-        var systemToggle = document.getElementById('system-toggle');
-        if (systemToggle) systemToggle.childNodes[0].textContent = t('system') + ' ▸';
+        var pwInput = byId('pw');
+        if (pwInput) pwInput.placeholder = t('passphrase_placeholder');
+
+        var systemToggle = byId('system-toggle');
+        if (systemToggle && systemToggle.childNodes.length) {
+          systemToggle.childNodes[0].textContent = t('system') + ' \u25B8';
+        }
+        var systemMenu = byId('system-menu');
+        if (systemMenu) systemMenu.setAttribute('aria-label', t('system_menu'));
+        var skipLink = document.querySelector('.skip-link');
+        if (skipLink) skipLink.textContent = t('skip_to_content');
       }
 
       document.querySelectorAll('.nav [data-view]').forEach(function(btn) {
         btn.addEventListener('click', function() {
           state.view = btn.getAttribute('data-view');
           state.selectedId = null;
+          state.selectedIds = [];
+          state.filesOffset = 0;
           setFlash('', false);
           render();
         });
@@ -2130,9 +2598,10 @@ export function htmlPage(): string {
 
       document.getElementById('logout-btn').addEventListener('click', logout);
       langToggle.addEventListener('click', switchLang);
-      loginBtn.addEventListener('click', login);
-      pwEl.addEventListener('keydown', function(evt) {
-        if (evt.key === 'Enter') login();
+      // The passphrase lives in a real <form> so password managers and the Enter key work.
+      document.getElementById('login-form').addEventListener('submit', function(evt) {
+        evt.preventDefault();
+        login();
       });
       window.addEventListener('blur', hidePreview);
       document.addEventListener('visibilitychange', function() {
@@ -2152,4 +2621,4 @@ export function htmlPage(): string {
   </script>
 </body>
 </html>`;
-}
+}

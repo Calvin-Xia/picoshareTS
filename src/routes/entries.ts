@@ -1,176 +1,242 @@
 import { Hono } from "hono";
-import type { Env } from "../types";
-import { generateID, parseExpirationDays, expirationToISO } from "../utils";
-import { z } from "@hono/zod-openapi";
+import type { AppBindings } from "../types";
+import {
+  createEntry,
+  deleteEntriesByIds,
+  deleteEntryById,
+  getEntryById,
+  listDownloadEvents,
+  listEntries,
+  updateEntry,
+} from "../db/entries";
+import { writeAudit } from "../db/audit";
+import { getPrincipal } from "../middleware/auth";
+import { DEFAULTS } from "../config";
+import { maxUploadBytes } from "../config";
+import { DeleteEntriesSchema, UpdateEntrySchema, zodErrorMessage } from "../schemas";
+import {
+  clientIp,
+  expirationToISO,
+  generateID,
+  isFileLike,
+  parseExpirationDays,
+  sanitizeContentType,
+  sanitizeFilename,
+  truncate,
+} from "../utils";
 
-const UpdateEntrySchema = z.object({
-  filename: z.string().min(1).max(255).optional(),
-  note: z.string().max(1000).optional(),
-  deleteAfterExpiration: z.boolean().optional(),
-  expirationDays: z.number().int().min(1).max(365).optional(),
-});
+const app = new Hono<AppBindings>();
 
-const app = new Hono<{ Bindings: Env }>();
+/** Rejects obviously oversized bodies before the multipart parser buffers them. */
+function rejectOversizedBody(contentLength: string | undefined, limit: number): boolean {
+  if (!contentLength) return false;
+  const size = Number.parseInt(contentLength, 10);
+  if (!Number.isFinite(size)) return false;
+  return size > limit;
+}
 
 app.post("/entry", async (c) => {
-  const fd = await c.req.formData();
-  const file = fd.get("file") as File | null;
-  const pastedText = (fd.get("pastedText") as string | null)?.trim() || "";
+  const limit = maxUploadBytes(c.env);
 
-  if (!file && !pastedText) {
+  if (rejectOversizedBody(c.req.header("content-length"), limit + 1024 * 1024)) {
+    return c.json({ error: `Request body is too large (max ${limit} bytes)` }, 413);
+  }
+
+  let fd: FormData;
+  try {
+    fd = await c.req.formData();
+  } catch {
+    return c.json({ error: "Expected multipart/form-data" }, 400);
+  }
+
+  const fileEntry = fd.get("file");
+  const upload = isFileLike(fileEntry) && fileEntry.size > 0 ? fileEntry : null;
+  const pastedText = ((fd.get("pastedText") as string | null) || "").trim();
+
+  if (!upload && !pastedText) {
     return c.json({ error: "file or pastedText is required" }, 400);
+  }
+  if (upload && upload.size > limit) {
+    return c.json({ error: `File is too large (max ${limit} bytes)` }, 413);
   }
 
   const id = generateID();
-  const note = ((fd.get("note") as string | null) || "").trim() || null;
+  const note = truncate(((fd.get("note") as string | null) || "").trim(), DEFAULTS.maxNoteLength) || null;
   const expirationDays = parseExpirationDays((fd.get("expirationDays") as string | null) || null);
   const expiration = expirationToISO(expirationDays);
 
-  let filename = `paste-${id}.txt`;
-  let contentType = "text/plain";
-  let size = 0;
+  let filename: string;
+  let contentType: string;
+  let size: number;
 
-  if (file) {
-    filename = file.name;
-    contentType = file.type || "application/octet-stream";
-    size = file.size;
-    await c.env.BUCKET.put(id, file.stream(), { httpMetadata: { contentType } });
+  if (upload) {
+    filename = sanitizeFilename(upload.name, `upload-${id}`);
+    contentType = sanitizeContentType(upload.type);
+    size = upload.size;
+    await c.env.BUCKET.put(id, upload.stream(), { httpMetadata: { contentType } });
   } else {
+    filename = sanitizeFilename(`paste-${id}.txt`, `paste-${id}.txt`);
+    contentType = "text/plain";
     const bytes = new TextEncoder().encode(pastedText);
     size = bytes.byteLength;
     await c.env.BUCKET.put(id, bytes, { httpMetadata: { contentType } });
   }
 
-  await c.env.DB.prepare(
-    "INSERT INTO entries (id, filename, content_type, size, expiration_time, note) VALUES (?, ?, ?, ?, ?, ?)",
-  )
-    .bind(id, filename, contentType, size, expiration, note)
-    .run();
+  // Files that carry an expiration are purged once they expire; the edit view can
+  // keep them around by clearing the "delete after expiration" flag.
+  await createEntry(c.env, {
+    id,
+    filename,
+    content_type: contentType,
+    size,
+    expiration_time: expiration,
+    note,
+    delete_after_expiration: expiration !== null,
+  });
 
-  return c.json({ id, filename });
+  await writeAudit(c.env, {
+    userId: getPrincipal(c).userId,
+    action: "entry.upload",
+    resourceType: "entry",
+    resourceId: id,
+    details: `${filename} (${size} bytes)`,
+    ip: clientIp((name) => c.req.header(name)),
+  });
+
+  return c.json({ id, filename, size, expiration_time: expiration }, 201);
 });
 
 app.get("/entries", async (c) => {
-  const res = await c.env.DB.prepare(
-    `SELECT
-       e.id,
-       e.filename,
-       e.content_type,
-       e.size,
-       e.upload_time,
-       e.expiration_time,
-       e.note,
-       COALESCE(d.count, 0) AS download_count
-     FROM entries e
-     LEFT JOIN (
-       SELECT entry_id, COUNT(*) AS count
-       FROM download_events
-       GROUP BY entry_id
-     ) d ON d.entry_id = e.id
-     ORDER BY e.upload_time DESC`,
-  ).all();
-  return c.json(res.results);
+  const limit = Math.min(Math.max(Number(c.req.query("limit") || 100), 1), DEFAULTS.maxPageSize);
+  const offset = Math.max(Number(c.req.query("offset") || 0), 0);
+  const search = (c.req.query("search") || "").trim().slice(0, 200);
+  const rawStatus = c.req.query("status");
+  const status = rawStatus === "active" || rawStatus === "expired" ? rawStatus : "all";
+
+  const { items, total } = await listEntries(c.env, {
+    limit,
+    offset,
+    search: search || undefined,
+    status,
+  });
+
+  return c.json({ items, total, limit, offset });
 });
 
 app.get("/entry/:id", async (c) => {
   const id = c.req.param("id");
-  const entry = await c.env.DB.prepare(
-    `SELECT
-       e.id,
-       e.filename,
-       e.content_type,
-       e.size,
-       e.upload_time,
-       e.expiration_time,
-       e.note,
-       COALESCE(d.count, 0) AS download_count
-     FROM entries e
-     LEFT JOIN (
-       SELECT entry_id, COUNT(*) AS count
-       FROM download_events
-       GROUP BY entry_id
-     ) d ON d.entry_id = e.id
-     WHERE e.id = ?`,
-  ).bind(id).first();
+  const entry = await getEntryById(c.env, id, true);
   if (!entry) return c.json({ error: "Not Found" }, 404);
   return c.json(entry);
 });
 
 app.get("/entry/:id/downloads", async (c) => {
   const id = c.req.param("id");
+  const entry = await getEntryById(c.env, id);
+  if (!entry) return c.json({ error: "Not Found" }, 404);
+
   const uniqueIps = c.req.query("uniqueIps") === "1";
+  const limit = Math.min(Math.max(Number(c.req.query("limit") || 200), 1), DEFAULTS.maxPageSize);
+  const offset = Math.max(Number(c.req.query("offset") || 0), 0);
 
-  let events: unknown[];
-  if (uniqueIps) {
-    const res = await c.env.DB.prepare(
-      `SELECT MAX(downloaded_at) AS downloaded_at, ip, user_agent
-       FROM download_events WHERE entry_id = ?
-       GROUP BY ip ORDER BY downloaded_at DESC`
-    ).bind(id).all();
-    events = res.results;
-  } else {
-    const res = await c.env.DB.prepare(
-      `SELECT downloaded_at, ip, user_agent
-       FROM download_events WHERE entry_id = ?
-       ORDER BY downloaded_at DESC`
-    ).bind(id).all();
-    events = res.results;
-  }
-
-  const totalRes = await c.env.DB.prepare(
-    "SELECT COUNT(*) as count FROM download_events WHERE entry_id = ?"
-  ).bind(id).first<{ count: number }>();
-
-  return c.json({ total: Number(totalRes?.count || 0), events });
+  const { total, events } = await listDownloadEvents(c.env, id, { uniqueIps, limit, offset });
+  return c.json({ total, events, uniqueIps, limit, offset });
 });
 
 app.put("/entry/:id", async (c) => {
   const id = c.req.param("id");
-  const body = await c.req.json();
+
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
 
   const parsed = UpdateEntrySchema.safeParse(body);
   if (!parsed.success) {
-    return c.json({ error: parsed.error.issues[0].message }, 400);
+    return c.json({ error: zodErrorMessage(parsed.error) }, 400);
   }
 
-  const updates: string[] = [];
-  const values: unknown[] = [];
-
+  const fields: Parameters<typeof updateEntry>[2] = {};
   if (parsed.data.filename !== undefined) {
-    updates.push("filename = ?");
-    values.push(parsed.data.filename);
+    fields.filename = sanitizeFilename(parsed.data.filename, "untitled");
   }
   if (parsed.data.note !== undefined) {
-    updates.push("note = ?");
-    values.push(parsed.data.note);
+    fields.note = parsed.data.note ? truncate(parsed.data.note, DEFAULTS.maxNoteLength) : null;
   }
   if (parsed.data.deleteAfterExpiration !== undefined) {
-    updates.push("delete_after_expiration = ?");
-    values.push(parsed.data.deleteAfterExpiration ? 1 : 0);
+    fields.delete_after_expiration = parsed.data.deleteAfterExpiration;
   }
   if (parsed.data.expirationDays !== undefined) {
-    updates.push("expiration_time = ?");
-    values.push(expirationToISO(parsed.data.expirationDays));
+    // 0 (or null) clears the expiration instead of failing validation.
+    const days = parsed.data.expirationDays || null;
+    fields.expiration_time = expirationToISO(days);
+    if (days === null) fields.delete_after_expiration = false;
   }
 
-  if (updates.length === 0) {
+  if (Object.keys(fields).length === 0) {
     return c.json({ error: "No fields to update" }, 400);
   }
 
-  values.push(id);
-  await c.env.DB.prepare(
-    `UPDATE entries SET ${updates.join(", ")} WHERE id = ?`
-  ).bind(...values).run();
+  const updated = await updateEntry(c.env, id, fields);
+  if (!updated) return c.json({ error: "Not Found" }, 404);
+
+  await writeAudit(c.env, {
+    userId: getPrincipal(c).userId,
+    action: "entry.update",
+    resourceType: "entry",
+    resourceId: id,
+    details: Object.keys(fields).join(", "),
+    ip: clientIp((name) => c.req.header(name)),
+  });
 
   return c.json({ ok: true });
 });
 
 app.delete("/entry/:id", async (c) => {
   const id = c.req.param("id");
-  await c.env.BUCKET.delete(id);
-  await c.env.DB.prepare("DELETE FROM download_events WHERE entry_id = ?").bind(id).run();
-  await c.env.DB.prepare("DELETE FROM entries WHERE id = ?").bind(id).run();
+  const entry = await getEntryById(c.env, id);
+  if (!entry) return c.json({ error: "Not Found" }, 404);
+
+  await deleteEntryById(c.env, id);
+  await writeAudit(c.env, {
+    userId: getPrincipal(c).userId,
+    action: "entry.delete",
+    resourceType: "entry",
+    resourceId: id,
+    details: entry.filename,
+    ip: clientIp((name) => c.req.header(name)),
+  });
+
   return c.json({ ok: true });
+});
+
+app.delete("/entries", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  const parsed = DeleteEntriesSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: zodErrorMessage(parsed.error) }, 400);
+  }
+
+  const ids = [...new Set(parsed.data.ids)];
+  const deleted = await deleteEntriesByIds(c.env, ids);
+
+  await writeAudit(c.env, {
+    userId: getPrincipal(c).userId,
+    action: "entry.bulk_delete",
+    resourceType: "entry",
+    details: `${deleted} entries: ${ids.slice(0, 20).join(", ")}`,
+    ip: clientIp((name) => c.req.header(name)),
+  });
+
+  return c.json({ ok: true, deleted });
 });
 
 export default app;

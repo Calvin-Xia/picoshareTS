@@ -1,24 +1,32 @@
 import { Hono } from "hono";
-import type { Env } from "../types";
+import type { AppBindings } from "../types";
+import { getEntryStats } from "../db/entries";
+import { countGuestLinks } from "../db/guest-links";
+import { listSessions } from "../db/sessions";
+import { getSchemaVersion } from "../db/schema";
+import { APP_VERSION, DEFAULTS, maxUploadBytes } from "../config";
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<AppBindings>();
 
 app.get("/system-info", async (c) => {
-  const entryStats = await c.env.DB.prepare(
-    "SELECT COALESCE(SUM(size), 0) AS total, COUNT(*) AS count FROM entries",
-  ).first<{ total: number; count: number }>();
-  const guestStats = await c.env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM guest_links",
-  ).first<{ count: number }>();
-  const downloadStats = await c.env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM download_events",
-  ).first<{ count: number }>();
+  const [stats, guestLinks, sessions, schemaVersion] = await Promise.all([
+    getEntryStats(c.env),
+    countGuestLinks(c.env),
+    listSessions(c.env),
+    getSchemaVersion(c.env),
+  ]);
 
   return c.json({
-    upload_data_bytes: Number(entryStats?.total || 0),
-    db_entry_count: Number(entryStats?.count || 0),
-    db_guest_link_count: Number(guestStats?.count || 0),
-    download_count: Number(downloadStats?.count || 0),
+    upload_data_bytes: stats.totalBytes,
+    db_entry_count: stats.entryCount,
+    db_guest_link_count: guestLinks,
+    download_count: stats.downloadCount,
+    expired_entry_count: stats.expiredCount,
+    active_session_count: sessions.length,
+    version: APP_VERSION,
+    schema_version: schemaVersion,
+    max_upload_bytes: maxUploadBytes(c.env),
+    default_expiration_days: DEFAULTS.defaultExpirationDays,
   });
 });
 

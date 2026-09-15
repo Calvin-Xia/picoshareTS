@@ -1,17 +1,37 @@
 name = "picoshare-ts"
 main = "src/index.ts"
-compatibility_date = "2024-01-01"
+compatibility_date = "2026-05-28"
+compatibility_flags = ["nodejs_compat"]
 assets = { directory = "./public" }
 
 [vars]
-# Put the real value in local wrangler.toml or via `wrangler secret put`
+# Prefer `wrangler secret put PS_SHARED_SECRET` in production; this is for local runs.
 PS_SHARED_SECRET = "replace-me"
+# Optional knobs (see src/config.ts):
+# CORS_ORIGINS = "https://app.example"
+# MAX_UPLOAD_BYTES = "104857600"
+# SESSION_TTL_DAYS = "7"
+# RETENTION_DAYS = "30"
+
+# Hourly housekeeping (purges expired entries/sessions/audit rows).
+[triggers]
+crons = ["0 * * * *"]
+
+# Uncomment for a custom domain:
+# routes = [
+#   { pattern = "files.example.com/*", zone_name = "example.com" }
+# ]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "picoshare_db"
+database_name = "picoshare-db"
 database_id = "00000000-0000-0000-0000-000000000000"
 
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "picoshare-files"
+
+[observability]
+[observability.logs]
+enabled = true
+invocation_logs = true

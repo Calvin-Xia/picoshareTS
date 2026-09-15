@@ -30,6 +30,14 @@ export const GUEST_I18N: Record<
     file_too_large: string;
     uploaded_files: string;
     upload_wait: string;
+    too_many_files: string;
+    upload_failed: string;
+    selected_files: string;
+    links_ready: string;
+    copy: string;
+    copied: string;
+    upload_another: string;
+    choose_first: string;
   }
 > = {
   en: {
@@ -58,8 +66,16 @@ export const GUEST_I18N: Record<
     select_or_paste_first: "Select a file or paste text first.",
     upload_limit_exceeded: "Upload limit exceeded. You can upload {left} more file(s).",
     file_too_large: "File \"{name}\" is too large. Max allowed is {max} MB.",
-    uploaded_files: "Uploaded {count} file(s). URL(s): {urls}{suffix}",
+    uploaded_files: "Uploaded {count} file(s).",
     upload_wait: "Uploading, please wait...",
+    too_many_files: "Too many files in one request (max {max}).",
+    upload_failed: "Upload failed. Please try again.",
+    selected_files: "{count} file(s) selected",
+    links_ready: "Share links",
+    copy: "Copy link",
+    copied: "Copied.",
+    upload_another: "Upload more files",
+    choose_first: "Choose a file or paste text to enable upload.",
   },
   zh: {
     page_title: "访客上传 - PicoShare",
@@ -87,8 +103,16 @@ export const GUEST_I18N: Record<
     select_or_paste_first: "请先选择文件或粘贴文本。",
     upload_limit_exceeded: "超出上传限制，你还可以上传 {left} 个文件。",
     file_too_large: "文件\"{name}\"过大，最大允许 {max} MB。",
-    uploaded_files: "成功上传 {count} 个文件。URL：{urls}{suffix}",
+    uploaded_files: "成功上传 {count} 个文件。",
     upload_wait: "正在上传，请稍候...",
+    too_many_files: "单次请求文件过多（最多 {max} 个）。",
+    upload_failed: "上传失败，请重试。",
+    selected_files: "已选择 {count} 个文件",
+    links_ready: "分享链接",
+    copy: "复制链接",
+    copied: "已复制。",
+    upload_another: "继续上传",
+    choose_first: "请选择文件或粘贴文本后再上传。",
   },
 };
 
@@ -96,7 +120,11 @@ export function normalizeGuestLang(value: string | null): GuestLang {
   return value === "zh" ? "zh" : "en";
 }
 
-export function guestText(lang: GuestLang, key: keyof (typeof GUEST_I18N)["en"], vars: Record<string, string | number> = {}): string {
+export function guestText(
+  lang: GuestLang,
+  key: keyof (typeof GUEST_I18N)["en"],
+  vars: Record<string, string | number> = {},
+): string {
   const template = GUEST_I18N[lang][key];
-  return template.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? ""));
 }

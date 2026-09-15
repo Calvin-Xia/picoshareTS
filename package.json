@@ -4,13 +4,24 @@
   "description": "Lightweight file sharing service on Cloudflare Workers + D1 + R2",
   "main": "index.js",
   "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm test",
+    "db:init": "wrangler d1 execute picoshare-db --local --file=./schema.sql"
   },
-  "keywords": [],
+  "keywords": [
+    "cloudflare",
+    "workers",
+    "file-sharing",
+    "hono",
+    "d1",
+    "r2"
+  ],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260210.0",
@@ -24,5 +35,8 @@
     "@hono/zod-openapi": "^1.4.0",
     "hono": "^4.12.23",
     "zod": "^4.4.3"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
